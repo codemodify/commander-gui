@@ -36,11 +36,6 @@ import (
 // Version is commander-gui's.
 const Version = "0.1.0-dev"
 
-// anyToken is what commander-gui presents to commanderd, which checks none
-// (its security is pinned); goframework's client will not connect without
-// one (commander's goframework-gaps.md #40).
-const anyToken = "none"
-
 type flags struct {
 	Daemon   string `flagName:"daemon" flagDescription:"commanderd's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
 	Tray     bool   `flagName:"tray" flagDescription:"Start in the tray, without the window"`
@@ -128,7 +123,7 @@ func run(given *flags) error {
 // ctx ends.
 func connect(ctx context.Context, a *app.App, caller *lateCaller, address string) {
 	connection, err := client.Connect(ctx, client.Options{
-		Address: address, Name: "desktop", Version: Version, Token: anyToken, Reconnect: true,
+		Address: address, Name: "desktop", Version: Version, Reconnect: true,
 		Connected: func(ctx context.Context, connection *client.Connection) {
 			caller.set(connection)
 			a.UI.Post(func() { a.SetConnected(true) })
