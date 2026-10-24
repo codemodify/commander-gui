@@ -1,0 +1,476 @@
+package features
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/codemodify/commander-gui/internal/app"
+	"github.com/codemodify/commander-gui/internal/features/model"
+	api "github.com/codemodify/commander/commanderapi"
+	client "goframework.io/app-plugin/client"
+	ui "goframework.io/desktop-ui"
+	widgets "goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/widget"
+)
+
+// The live tests drive the features against a running commanderd
+// (COMMANDER_DEV=ws://127.0.0.1:51100/clients, its sample home in
+// COMMANDER_HOME), in a headless window whose content stands in for the
+// panes: two columns, each a stack of a placeholder, a terminal host and
+// a viewer host. Frames go to COMMANDER_SHOTS when it is set.
+
+type live struct {
+	t        *testing.T
+	a        *app.App
+	ui       *ui.Application
+	window   *ui.Window
+	features *features
+	terminal map[string]*widgets.Stack
+	viewer   map[string]*widgets.Stack
+	home     string
+	notes    []platform.DesktopNotification
+	quit     context.CancelFunc
+}
+
+func newLive(t *testing.T) *live {
+	address := os.Getenv("COMMANDER_DEV")
+	if address == "" {
+		t.Skip("COMMANDER_DEV names no daemon")
+	}
+	t.Setenv(platform.EnvTray, "fake")
+	t.Setenv("GOFRAMEWORK_DESKTOP_UI_ANIMATIONS", "0")
+	ctx, quit := context.WithCancel(context.Background())
+	application := ui.New(ui.Options{Headless: true, AppID: "commander"})
+	caller := &caller{}
+	a := app.New(ctx, application, app.APIs{
+		Files: api.NewFiles(caller), Jobs: api.NewJobs(caller), Terminals: api.NewTerminals(caller),
+		Connections: api.NewConnections(caller), Desktop: api.NewDesktop(caller), Daemon: api.NewDaemon(caller),
+	}, api.NewWorkspace(caller))
+	window, err := application.NewWindow(platform.WindowOptions{Title: "commander", Width: 1200, Height: 760, Headless: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Window = window
+	l := &live{t: t, a: a, ui: application, window: window, quit: quit, home: os.Getenv("COMMANDER_HOME"),
+		terminal: map[string]*widgets.Stack{}, viewer: map[string]*widgets.Stack{}}
+	a.Hooks.ViewerHost = func(pane string) widget.Component { return l.viewer[pane] }
+	l.features = start(a)
+	l.features.send = func(n platform.DesktopNotification) { l.notes = append(l.notes, n) }
+	columns := []widget.Component{}
+	for _, pane := range app.Panes {
+		l.terminal[pane] = widgets.NewStack()
+		l.viewer[pane] = widgets.NewStack()
+		l.viewer[pane].SetVisible(false)
+		columns = append(columns, widgets.NewStack(widgets.NewPad(12, widgets.NewLabel(pane+" pane")), l.terminal[pane], l.viewer[pane]))
+	}
+	row := widgets.NewRow(columns...).WithGap(4)
+	row.AddFlex(columns[0], 1)
+	row.AddFlex(columns[1], 1)
+	window.SetContent(row)
+	go func() {
+		connection, err := client.Connect(ctx, client.Options{Address: address, Name: "desktop-test", Version: "0", Token: "none", Reconnect: true,
+			Connected: func(ctx context.Context, connection *client.Connection) {
+				caller.set(connection)
+				application.Post(func() { a.SetConnected(true) })
+				a.Mirror.Follow(ctx)
+				application.Post(func() { a.SetConnected(false) })
+			}}, client.OnEvent(api.ProgressEvent, func(_ context.Context, progress []api.JobProgress) {
+			application.Post(func() { a.Progress.Update(progress) })
+		}))
+		if err == nil {
+			<-ctx.Done()
+			connection.Close()
+		}
+	}()
+	t.Cleanup(func() {
+		quit()
+		a.Wait()
+	})
+	l.until("the workspace", 10*time.Second, func() bool { return a.Mirror.State() != nil && a.Connected })
+	return l
+}
+
+// until pumps the loop until done, failing after limit.
+func (thisRef *live) until(what string, limit time.Duration, done func() bool) {
+	thisRef.t.Helper()
+	deadline := time.Now().Add(limit)
+	for !done() {
+		if time.Now().After(deadline) {
+			thisRef.shot("timeout-" + strings.ReplaceAll(what, " ", "-"))
+			thisRef.t.Fatalf("no %s in %v", what, limit)
+		}
+		thisRef.ui.PumpOnce()
+		time.Sleep(10 * time.Millisecond)
+	}
+	thisRef.ui.PumpOnce()
+}
+
+// pump runs the loop a while.
+func (thisRef *live) pump(d time.Duration) {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		thisRef.ui.PumpOnce()
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// shot writes the window's frame into COMMANDER_SHOTS.
+func (thisRef *live) shot(name string) {
+	folder := os.Getenv("COMMANDER_SHOTS")
+	if folder == "" {
+		return
+	}
+	thisRef.ui.PumpOnce()
+	if err := thisRef.window.WritePNG(filepath.Join(folder, name+".png")); err != nil {
+		thisRef.t.Log(err)
+	}
+}
+
+// key types a key.
+func (thisRef *live) key(key platform.Key, mods platform.Modifiers) {
+	thisRef.window.Inject(platform.Event{Kind: platform.EventKeyDown, Key: key, Mods: mods})
+	thisRef.window.Inject(platform.Event{Kind: platform.EventKeyUp, Key: key, Mods: mods})
+	thisRef.ui.PumpOnce()
+}
+
+// apply runs commands, waiting.
+func (thisRef *live) apply(commands ...api.Command) {
+	thisRef.t.Helper()
+	var done bool
+	var failed error
+	thisRef.a.Apply(func(err error) { done, failed = true, err }, commands...)
+	thisRef.until("apply", 10*time.Second, func() bool { return done })
+	if failed != nil {
+		thisRef.t.Fatal(failed)
+	}
+}
+
+// call runs fn off the loop, waiting.
+func (thisRef *live) call(fn func(ctx context.Context) error) {
+	thisRef.t.Helper()
+	var done bool
+	var failed error
+	thisRef.a.Go(fn, func(err error) { done, failed = true, err })
+	thisRef.until("call", 20*time.Second, func() bool { return done })
+	if failed != nil {
+		thisRef.t.Fatal(failed)
+	}
+}
+
+// caller calls through the connection once there is one.
+type caller struct {
+	lock       sync.Mutex
+	connection *client.Connection
+	uses       [][2]string
+}
+
+func (thisRef *caller) set(connection *client.Connection) {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	thisRef.connection = connection
+	for _, use := range thisRef.uses {
+		connection.Use(use[0], use[1])
+	}
+}
+
+func (thisRef *caller) Use(api, version string) {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	thisRef.uses = append(thisRef.uses, [2]string{api, version})
+	if thisRef.connection != nil {
+		thisRef.connection.Use(api, version)
+	}
+}
+
+func (thisRef *caller) Invoke(ctx context.Context, function string, in, out any) error {
+	thisRef.lock.Lock()
+	connection := thisRef.connection
+	thisRef.lock.Unlock()
+	if connection == nil {
+		return fmt.Errorf("%s: %w", function, client.ErrNotConnected)
+	}
+	return connection.Invoke(ctx, function, in, out)
+}
+
+// screen is a terminal's screen as text.
+func screen(entry *terminalEntry) string {
+	_, rows := entry.view.Size()
+	lines := []string{}
+	for row := range rows {
+		lines = append(lines, entry.view.Emulator().Text(row))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestLiveTerminal(t *testing.T) {
+	l := newLive(t)
+	before := map[string]bool{}
+	for _, tab := range l.a.Mirror.State().Tabs {
+		before[tab.ID] = true
+	}
+	l.a.Hooks.OpenTerminal(api.LeftPane, nil, "")
+	var tab api.Tab
+	l.until("a terminal tab", 10*time.Second, func() bool {
+		for _, found := range l.a.Mirror.State().Tabs {
+			if !before[found.ID] && found.Kind == api.TerminalTab {
+				tab = found
+				return true
+			}
+		}
+		return false
+	})
+	l.a.Hooks.ShowTerminal(api.LeftPane, tab.ID, l.terminal[api.LeftPane])
+	entry := l.features.terminals.entries[tab.ID]
+	if entry == nil {
+		t.Fatal("no view for the tab")
+	}
+	l.until("a prompt", 10*time.Second, func() bool { return strings.TrimSpace(screen(entry)) != "" })
+	entry.view.SendInput([]byte("echo gf-term''-features\r"))
+	l.until("the echo", 10*time.Second, func() bool { return strings.Contains(screen(entry), "gf-term-features") })
+	if columns, rows := entry.view.Size(); columns < 40 || rows < 10 {
+		t.Errorf("the terminal is %dx%d cells", columns, rows)
+	}
+	l.shot("terminal")
+	// the menu and copy: select all, Ctrl+Shift+C puts the text in the workspace's clipboard
+	entry.view.SelectAll()
+	l.window.RequestFocus(entry.view)
+	l.key(platform.KeyC, platform.ModCtrl|platform.ModShift)
+	l.until("the workspace's clipboard", 10*time.Second, func() bool {
+		return strings.Contains(l.a.Mirror.State().Clipboard.Text, "gf-term-features")
+	})
+	entry.view.SendInput([]byte("exit 3\r"))
+	l.until("the exit", 10*time.Second, func() bool { return entry.exited })
+	if !strings.Contains(entry.banner.Text, "exited with code 3") {
+		t.Errorf("banner %q", entry.banner.Text)
+	}
+	l.shot("terminal-exited")
+	l.key(platform.KeyReturn, 0)
+	l.until("the tab closed", 10*time.Second, func() bool {
+		_, ok := l.a.Mirror.Tab(tab.ID)
+		return !ok
+	})
+	if len(l.features.terminals.entries) != 0 {
+		t.Error("the view outlived its tab")
+	}
+}
+
+func TestLiveViewer(t *testing.T) {
+	l := newLive(t)
+	if l.home == "" {
+		t.Skip("COMMANDER_HOME names no sample home")
+	}
+	place := func(path string) api.Place { return api.Place{Path: filepath.ToSlash(filepath.Join(l.home, path))} }
+	v := l.features.viewer
+	open := func(path, want string) *viewerPane {
+		l.a.Hooks.OpenViewer(api.RightPane, place(path))
+		shown := v.shown[api.LeftPane]
+		l.until(path+" shown", 10*time.Second, func() bool { return shown.meta.Text != "loading…" })
+		if !strings.Contains(shown.meta.Text, want) {
+			t.Errorf("%s: meta %q, want %q", path, shown.meta.Text, want)
+		}
+		l.pump(150 * time.Millisecond)
+		l.shot("viewer-" + strings.ReplaceAll(filepath.Base(path), ".", "-"))
+		return shown
+	}
+	open("docs/readme.md", "B")
+	if !l.viewer[api.LeftPane].Visible() {
+		t.Error("the viewer's host is hidden")
+	}
+	open("photos/pixel.png", "1×1")
+	open("docs/notes/todo.txt", "23 B")
+	if _, err := os.Stat(filepath.Join(l.home, "code/big.txt")); err == nil {
+		began := time.Now()
+		open("code/big.txt", "MB")
+		t.Logf("a 4 MiB text shown in %v", time.Since(began))
+		began = time.Now()
+		for range 20 {
+			l.ui.PumpOnce()
+		}
+		t.Logf("20 frames after: %v", time.Since(began))
+	}
+	shown := open("photos/random.bin", "KB")
+	l.pump(500 * time.Millisecond)
+	l.shot("viewer-random-bin")
+	// the same file again closes it
+	l.a.Hooks.OpenViewer(api.RightPane, place("photos/random.bin"))
+	if l.viewer[api.LeftPane].Visible() || shown.open {
+		t.Error("the viewer stayed open")
+	}
+}
+
+func TestLiveConflict(t *testing.T) {
+	l := newLive(t)
+	if l.home == "" {
+		t.Skip("COMMANDER_HOME names no sample home")
+	}
+	source := api.Place{Path: filepath.ToSlash(filepath.Join(l.home, "docs/readme.md"))}
+	target := api.Place{Path: filepath.ToSlash(filepath.Join(l.home, fmt.Sprintf("conflict-%d", time.Now().UnixNano())))}
+	l.call(func(ctx context.Context) error { return l.a.API.Files.Mkdir(ctx, target) })
+	start := func() string {
+		var id string
+		l.call(func(ctx context.Context) error {
+			var err error
+			id, err = l.a.API.Jobs.Start(ctx, api.JobRequest{Kind: api.CopyJob, Sources: []api.Place{source}, Target: target})
+			return err
+		})
+		l.a.Hooks.ShowJob(id)
+		return id
+	}
+	ended := func(id string) func() bool {
+		return func() bool {
+			job, ok := l.a.Mirror.Job(id)
+			return ok && (job.Phase == api.Done || job.Phase == api.Failed || job.Phase == api.Cancelled)
+		}
+	}
+	// an empty readme.md is there already: the copy asks
+	l.call(func(ctx context.Context) error {
+		return l.a.API.Files.CreateFile(ctx, api.Place{Path: target.Path + "/readme.md"})
+	})
+	second := start()
+	l.until("the conflict's dialog", 20*time.Second, func() bool {
+		if job, _ := l.a.Mirror.Job(second); job.Phase == api.Done || job.Phase == api.Failed {
+			t.Fatalf("the second copy ended without a question: %+v", job)
+		}
+		return l.features.questions.showing != nil
+	})
+	l.shot("conflict")
+	if l.features.jobs.progress != nil && l.features.jobs.progress.open {
+		t.Error("the progress dialog is up over the question")
+	}
+	// Return presses Overwrite, which has the focus
+	l.key(platform.KeyReturn, 0)
+	l.until("the second copy", 20*time.Second, ended(second))
+	job, _ := l.a.Mirror.Job(second)
+	if job.Phase != api.Done || l.features.questions.showing != nil {
+		t.Errorf("the copy ended %s, a question shown: %v", job.Phase, l.features.questions.showing != nil)
+	}
+	// the tray told both copies' ends
+	l.until("notifications", 5*time.Second, func() bool { return len(l.notes) >= 1 })
+	if !strings.Contains(l.notes[len(l.notes)-1].Title, "Copying done") {
+		t.Errorf("notification %+v", l.notes[len(l.notes)-1])
+	}
+	l.call(func(ctx context.Context) error {
+		for _, id := range []string{second} {
+			_ = l.a.API.Jobs.Control(ctx, api.JobControl{ID: id, Action: "forget"})
+		}
+		return nil
+	})
+}
+
+func TestLiveTray(t *testing.T) {
+	l := newLive(t)
+	item, ok := l.features.tray.item.(*platform.FakeStatusItem)
+	if !ok {
+		t.Fatalf("the tray item is %T", l.features.tray.item)
+	}
+	if !strings.Contains(item.Tooltip(), "no jobs running") {
+		t.Errorf("tooltip %q", item.Tooltip())
+	}
+	idle := item.Icon().Image
+	// a download of nothing reachable fails: the icon says so until the jobs are looked at
+	var id string
+	l.call(func(ctx context.Context) error {
+		var err error
+		id, err = l.a.API.Jobs.Start(ctx, api.JobRequest{Kind: api.DownloadJob, URL: "http://127.0.0.1:1/nothing",
+			Target: api.Place{Path: filepath.ToSlash(filepath.Join(l.home, "empty"))}})
+		return err
+	})
+	l.until("the failure", 20*time.Second, func() bool { return l.features.tray.icon.String() == "failed" })
+	if item.Icon().Image == idle {
+		t.Error("the icon did not change")
+	}
+	if len(l.notes) == 0 || l.notes[len(l.notes)-1].Priority != platform.PriorityHigh {
+		t.Errorf("no failure notified: %+v", l.notes)
+	}
+	l.shot("tray-failed")
+	l.a.Hooks.ShowJobs()
+	l.pump(200 * time.Millisecond)
+	l.shot("ops-queue")
+	if got := l.features.tray.icon.String(); got != "idle" {
+		t.Errorf("after the queue was shown the icon is %s", got)
+	}
+	// closing the window hides it in the tray
+	if l.features.tray.closeRequest() {
+		t.Error("the close request closed the window while the icon is shown")
+	}
+	item.SetShown(false)
+	l.call(func(ctx context.Context) error {
+		return l.a.API.Jobs.Control(ctx, api.JobControl{ID: id, Action: "forget"})
+	})
+}
+
+func TestLiveDialogs(t *testing.T) {
+	l := newLive(t)
+	theme := l.a.Mirror.State().Theme
+	shot := func(name string) {
+		l.pump(200 * time.Millisecond)
+		l.shot(name)
+	}
+	// the settings, and the theme followed by the look
+	l.a.Hooks.ShowSettings()
+	shot("settings")
+	if !l.features.settings.dialog.open {
+		t.Error("no settings dialog")
+	}
+	l.features.settings.theme.Select(1)
+	l.features.settings.theme.OnChange(1)
+	l.until("the light look", 10*time.Second, func() bool { return l.ui.Theme().Pack == "light" })
+	shot("settings-light")
+	l.features.settings.dialog.close()
+	if theme == "" {
+		theme = "dark"
+	}
+	l.apply(api.Command{SetTheme: &theme})
+	l.until("the look back", 10*time.Second, func() bool { return l.ui.Theme().Pack == model.LookPack(theme, style.ThemePackAvailable) })
+
+	// the header's actions
+	actions := map[string]func(){}
+	for _, action := range l.a.Header {
+		actions[action.ID] = action.Run
+	}
+	for _, id := range []string{"notes", "compare", "download", "help", "request-feature", "settings"} {
+		if actions[id] == nil {
+			t.Errorf("no header action %s", id)
+		}
+	}
+	actions["notes"]()
+	shot("notes")
+	l.features.notes.text.SetText("from the desktop test")
+	l.features.notes.dialog.close()
+	l.until("the notes saved", 10*time.Second, func() bool { return l.a.Mirror.State().Notes == "from the desktop test" })
+	actions["help"]()
+	shot("help")
+	l.features.help.dialog.close()
+
+	// pairings and connections
+	l.a.Hooks.ShowPairings()
+	shot("pairings")
+	l.features.pairings.manager.close()
+	l.a.Hooks.NewPairing(api.Place{Path: l.home + "/docs"}, api.Place{Path: l.home + "/empty"})
+	shot("pairing-editor")
+	l.features.pairings.editor.close()
+	l.a.Hooks.ShowConnections(api.LeftPane)
+	shot("connections-menu")
+	var sources []api.SourceDescription
+	l.call(func(ctx context.Context) error {
+		var err error
+		sources, err = l.features.connections.load(ctx)
+		return err
+	})
+	for _, source := range sources {
+		if source.Kind == "remote" && len(source.Form) > 0 {
+			l.features.connections.edit(api.LeftPane, source, "")
+			shot("connection-editor-" + source.Title)
+			l.features.connections.editor.dialog.close()
+			break
+		}
+	}
+}

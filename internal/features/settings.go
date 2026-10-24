@@ -1,0 +1,369 @@
+package features
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/codemodify/commander-gui/internal/features/model"
+	api "github.com/codemodify/commander/commanderapi"
+	"github.com/codemodify/commander/pkg/mirror"
+	widgets "goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/layout"
+	"goframework.io/desktop-ui/style"
+)
+
+// program is a program the daemon launches: its setting (a JSON array),
+// the list of command lines kept beside it, its defaults.
+type program struct {
+	kind, setting, label, hint string
+	defaults                   []string
+}
+
+var programs = []program{
+	{"viewer", "launch.viewer", "Viewer (F3)", "{path}", nil},
+	{"editor", "launch.editor", "Editor (F4)", "{path}", []string{"code --goto {path}", "gvim {path}"}},
+	{"terminal", "launch.terminal", "Terminal", "{folder}", []string{"alacritty --working-directory {folder}", "kitty --directory {folder}",
+		"konsole --workdir {folder}", "gnome-terminal --working-directory={folder}"}},
+	{"compare", "launch.compare", "Compare", "{path} {path2}", []string{"meld {path} {path2}", "kdiff3 {path} {path2}", "diffuse {path} {path2}"}},
+}
+
+func (thisRef program) listKey() string { return thisRef.setting + ".list" }
+
+// settings is the settings dialog (the gear): the theme (SetTheme, and the
+// window's look with it); the programs the daemon launches; what a
+// double-click does; the file-type groups of the Exclude filters; the
+// sources the plugins bring.
+type settings struct {
+	features    *features
+	dialog      *dialog
+	theme       *widgets.ComboBox
+	programs    []*widgets.ComboBox
+	doubleClick *widgets.Checkbox
+	groups      map[string]*widgets.TextField
+	custom      *widgets.FlexBox
+	sources     *widgets.FlexBox
+	// painting: the controls are being set from the workspace.
+	painting bool
+}
+
+func (thisRef *features) initSettings() {
+	s := &settings{features: thisRef, groups: map[string]*widgets.TextField{}}
+	thisRef.settings = s
+	thisRef.a.Hooks.ShowSettings = s.show
+	thisRef.a.Mirror.Listen(func(changed *mirror.Changed) {
+		if changed.Whole || changed.Theme {
+			s.applyLook()
+		}
+		if s.dialog != nil && s.dialog.open && (changed.Whole || changed.Settings || changed.Theme) {
+			s.paint()
+		}
+	})
+}
+
+// applyLook shows the window in the desktop-ui pack of the workspace's
+// theme.
+func (thisRef *settings) applyLook() {
+	state := thisRef.features.a.Mirror.State()
+	if state == nil {
+		return
+	}
+	pack := model.LookPack(state.Theme, style.ThemePackAvailable)
+	current := thisRef.features.a.UI.Theme()
+	if pack == current.Pack {
+		return
+	}
+	current.Pack = pack
+	thisRef.features.a.UI.SetTheme(current)
+}
+
+func (thisRef *settings) values() map[string]string {
+	if state := thisRef.features.a.Mirror.State(); state != nil {
+		return state.Settings
+	}
+	return map[string]string{}
+}
+
+func (thisRef *settings) set(commands ...api.Command) {
+	f := thisRef.features
+	f.a.Apply(func(err error) { f.failed("save the settings", err) }, commands...)
+}
+
+func setting(key, value string) api.Command {
+	return api.Command{SetSetting: &api.Setting{Key: key, Value: value}}
+}
+
+// choices are a program's command lines, the current one among them.
+func (thisRef *settings) choices(p program) (lines []string, current string) {
+	lines = model.ParseChoices(thisRef.values()[p.listKey()], p.defaults)
+	if argv := model.ParseArgvSetting(thisRef.values()[p.setting]); argv != nil {
+		current = model.FormatCommandLine(argv)
+		if !slices.Contains(lines, current) {
+			lines = append(lines, current)
+		}
+	}
+	return lines, current
+}
+
+func (thisRef *settings) make() {
+	f := thisRef.features
+	themes := []string{}
+	for _, theme := range model.Themes {
+		themes = append(themes, theme.Label)
+	}
+	thisRef.theme = widgets.NewComboBox(themes, 0, nil)
+	thisRef.theme.OnChange = func(i int) {
+		if thisRef.painting || i < 0 || i >= len(model.Themes) {
+			return
+		}
+		theme := model.Themes[i].ID
+		f.a.Apply(func(err error) { f.failed("set the theme", err) }, api.Command{SetTheme: &theme})
+	}
+	form := widgets.NewForm()
+	form.AddRow("Theme", thisRef.theme)
+	for _, p := range programs {
+		p := p
+		combo := widgets.NewComboBox(nil, 0, nil)
+		combo.Tip = "a command line; " + p.hint + " stand for the file(s) or the folder"
+		combo.OnChange = func(i int) {
+			if thisRef.painting {
+				return
+			}
+			lines, _ := thisRef.choices(p)
+			value := ""
+			if i > 0 && i-1 < len(lines) {
+				value, _ = model.ArgvSetting(lines[i-1])
+			}
+			thisRef.set(setting(p.setting, value))
+		}
+		add := iconButton("file-new", "Add a "+p.kind, func() { thisRef.addProgram(p) })
+		remove := iconButton("trash", "Remove the one chosen", func() {
+			lines, current := thisRef.choices(p)
+			i := combo.Selected
+			if i <= 0 || i-1 >= len(lines) {
+				return
+			}
+			line := lines[i-1]
+			rest := slices.DeleteFunc(slices.Clone(lines), func(found string) bool { return found == line })
+			commands := []api.Command{setting(p.listKey(), model.ChoicesSetting(rest))}
+			if current == line {
+				commands = append(commands, setting(p.setting, ""))
+			}
+			thisRef.set(commands...)
+		})
+		row := widgets.NewRow(combo, add, remove).WithGap(4).WithAlign(layout.AlignCenter)
+		row.AddFlex(combo, 1)
+		form.AddRow(p.label, row)
+		thisRef.programs = append(thisRef.programs, combo)
+	}
+	thisRef.doubleClick = widgets.NewCheckbox("Double-click opens the file (else: the cursor only)", false, nil)
+	thisRef.doubleClick.OnInput = func(on bool) {
+		value := "false"
+		if on {
+			value = "true"
+		}
+		thisRef.set(setting(model.DoubleClickKey, value))
+	}
+	form.AddRow("Double-click", thisRef.doubleClick)
+
+	types := widgets.NewForm()
+	for _, group := range model.Groups {
+		group := group
+		field := widgets.NewTextField("", model.GroupDefaults[group.Name], nil)
+		field.OnSubmit = func(text string) { thisRef.setGroup(group.Name, text) }
+		field.OnFocusLost = func() { thisRef.setGroup(group.Name, field.Text) }
+		reset := iconButton("refresh", "Reset "+group.Label, func() {
+			field.SetText(model.GroupDefaults[group.Name])
+			thisRef.set(setting(model.GroupKey(group.Name), ""))
+		})
+		row := widgets.NewRow(field, reset).WithGap(4).WithAlign(layout.AlignCenter)
+		row.AddFlex(field, 1)
+		types.AddRow(group.Label, row)
+		thisRef.groups[group.Name] = field
+	}
+	thisRef.custom = widgets.NewColumn().WithGap(4)
+	addGroup := widgets.NewButton("Add a group…", thisRef.addGroup)
+	addGroup.Icon = icon("file-new")
+	thisRef.sources = widgets.NewColumn().WithGap(4)
+	closeButton := widgets.NewButton("Close", func() { thisRef.dialog.close() })
+	closeButton.Primary = true
+	page := widgets.NewColumn(
+		widgets.NewPanel("General", form),
+		widgets.NewPanel("File types (the Exclude filters)", types, thisRef.custom, spread(addGroup, widgets.NewSpacer())),
+		widgets.NewPanel("Sources", thisRef.sources),
+	).WithGap(10)
+	body := widgets.NewColumn(widgets.NewHeightBoxShare(560, 0.8, widgets.NewScrollView(page)),
+		spread(widgets.NewSpacer(), closeButton)).WithGap(10)
+	thisRef.dialog = f.newDialog("Settings", body, 640)
+}
+
+// show is ShowSettings.
+func (thisRef *settings) show() {
+	if thisRef.dialog == nil {
+		thisRef.make()
+	}
+	thisRef.paint()
+	thisRef.paintSources()
+	thisRef.dialog.show()
+}
+
+// paint shows the settings as the workspace holds them; a field being
+// typed in keeps what is typed.
+func (thisRef *settings) paint() {
+	thisRef.painting = true
+	defer func() { thisRef.painting = false }()
+	theme := "dark"
+	if state := thisRef.features.a.Mirror.State(); state != nil && state.Theme != "" {
+		theme = state.Theme
+	}
+	for index, found := range model.Themes {
+		if found.ID == theme {
+			thisRef.theme.Select(index)
+		}
+	}
+	for index, p := range programs {
+		lines, current := thisRef.choices(p)
+		auto := "(auto: what the system has)"
+		if p.kind == "viewer" {
+			auto = "(the quick viewer)"
+		}
+		combo := thisRef.programs[index]
+		combo.Items = append([]string{auto}, lines...)
+		combo.Select(max(0, slices.Index(lines, current)+1))
+		if current == "" {
+			combo.Select(0)
+		}
+	}
+	thisRef.doubleClick.SetChecked(thisRef.values()[model.DoubleClickKey] == "true")
+	focus := thisRef.features.a.Window.Focus()
+	for _, group := range model.Groups {
+		field := thisRef.groups[group.Name]
+		if field != focus {
+			field.SetText(model.GroupList(thisRef.values(), group.Name))
+		}
+	}
+	thisRef.paintCustom()
+	relayout(thisRef.theme)
+}
+
+func (thisRef *settings) paintCustom() {
+	thisRef.custom.ClearChildren()
+	for _, name := range model.CustomGroups(thisRef.values()) {
+		name := name
+		field := widgets.NewTextField(thisRef.values()[model.GroupKey(name)], "ext1,ext2,…", nil)
+		field.OnSubmit = func(text string) { thisRef.setGroup(name, text) }
+		field.OnFocusLost = func() { thisRef.setGroup(name, field.Text) }
+		remove := iconButton("trash", "Remove "+model.GroupLabel(name), func() {
+			rest := slices.DeleteFunc(model.CustomGroups(thisRef.values()), func(found string) bool { return found == name })
+			thisRef.set(setting(model.CustomGroupsKey, strings.Join(rest, ",")), setting(model.GroupKey(name), ""))
+		})
+		row := widgets.NewRow(sized(120, 0, dim(model.GroupLabel(name))), field, remove).WithGap(4).WithAlign(layout.AlignCenter)
+		row.AddFlex(field, 1)
+		thisRef.custom.Add(row)
+	}
+	relayout(thisRef.custom)
+}
+
+// setGroup keeps a file-type group's list as typed, when it changed.
+func (thisRef *settings) setGroup(group, text string) {
+	text = strings.TrimSpace(text)
+	if text == model.GroupList(thisRef.values(), group) {
+		return
+	}
+	if text == model.GroupDefaults[group] {
+		text = ""
+	}
+	thisRef.set(setting(model.GroupKey(group), text))
+}
+
+func (thisRef *settings) addProgram(p program) {
+	f := thisRef.features
+	example := "less {path}"
+	if len(p.defaults) > 0 {
+		example = p.defaults[0]
+	}
+	f.input("Add "+p.kind+" (a command line)",
+		"The program and its arguments, as a shell reads them; "+p.hint+" stand(s) for the place(s).\ne.g. "+example, "",
+		func(line string) {
+			argv, err := model.ParseCommandLine(line)
+			if err != nil {
+				f.failed("the command line", err)
+				return
+			}
+			if len(argv) == 0 {
+				return
+			}
+			formatted := model.FormatCommandLine(argv)
+			lines, _ := thisRef.choices(p)
+			if !slices.Contains(lines, formatted) {
+				lines = append(lines, formatted)
+			}
+			value, _ := model.ArgvSetting(formatted)
+			thisRef.set(setting(p.listKey(), model.ChoicesSetting(lines)), setting(p.setting, value))
+		})
+}
+
+func (thisRef *settings) addGroup() {
+	f := thisRef.features
+	f.input("Custom group", "Its name: lowercase, no spaces (fonts, research)", "", func(raw string) {
+		name := strings.ToLower(strings.TrimSpace(raw))
+		if !model.ValidGroupName(name) {
+			f.info("Invalid group name: use lowercase letters/digits/underscore/dash, and don't reuse a built-in name")
+			return
+		}
+		names := model.CustomGroups(thisRef.values())
+		if slices.Contains(names, name) {
+			f.info("That group already exists")
+			return
+		}
+		thisRef.set(setting(model.CustomGroupsKey, strings.Join(append(names, name), ",")))
+	})
+}
+
+// paintSources lists the sources the daemon has.
+func (thisRef *settings) paintSources() {
+	f := thisRef.features
+	thisRef.sources.ClearChildren()
+	thisRef.sources.Add(dim("Loading…"))
+	var sources []api.SourceDescription
+	f.a.Go(func(ctx context.Context) error {
+		var err error
+		sources, err = f.connections.load(ctx)
+		return err
+	}, func(err error) {
+		thisRef.sources.ClearChildren()
+		switch {
+		case err != nil:
+			failed := widgets.NewLabel("Failed to load: " + err.Error())
+			failed.Tone = widgets.ToneDanger
+			thisRef.sources.Add(failed)
+		case len(sources) == 0:
+			thisRef.sources.Add(dim("(no sources)"))
+		}
+		for _, source := range sources {
+			mark := sourceIcon(source)
+			if source.Icon == "" {
+				switch source.Kind {
+				case "disk":
+					mark = icon("disks")
+				case "archive":
+					mark = icon("pack")
+				}
+			}
+			title := widgets.NewIconLabel(mark, strings.ToUpper(source.Kind)+" · "+source.Title)
+			title.Bold = true
+			extensions := strings.Join(source.Extensions, ", ")
+			if extensions == "" {
+				extensions = "—"
+			}
+			name := source.Name
+			if source.ReadOnly {
+				name += " (read-only)"
+			}
+			row := widgets.NewRow(sized(200, 0, title), sized(200, 0, dim(model.Shorten(extensions, 32))), dim(name)).
+				WithGap(8).WithAlign(layout.AlignCenter)
+			thisRef.sources.Add(row)
+		}
+		relayout(thisRef.sources)
+	})
+}

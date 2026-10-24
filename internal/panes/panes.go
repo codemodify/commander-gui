@@ -1,0 +1,333 @@
+// Package panes is the window's content (commander-web's panes/*.ts and
+// index.html's body): the header (the stash, the features' actions, the
+// connection's dot), the two panes side by side (their tabs, path rows,
+// toolbars, filter and search rows, file lists, terminals' hosts), the
+// footer's shortcuts, and the window's keys.
+package panes
+
+import (
+	"context"
+	"sync"
+
+	"github.com/codemodify/commander-gui/internal/app"
+	api "github.com/codemodify/commander/commanderapi"
+	"github.com/codemodify/commander/pkg/columns"
+	"github.com/codemodify/commander/pkg/mirror"
+	widgets "goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/layout"
+	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/widget"
+	paint2d "goframework.io/graphics-paint2d"
+)
+
+// panesUI is what the panes' parts share: the App, the column model,
+// which pane is active, the archives' extensions, the daemon's system.
+type panesUI struct {
+	a       *app.App
+	root    *root
+	panes   map[string]*paneView
+	pending string
+	columns []columns.Column
+	os      string
+	// archives are the extensions the archive sources open, once known.
+	archives        []string
+	archivesKnown   bool
+	archivesLoading bool
+	stash           *stashChips
+	split           *widgets.Splitter
+	// osClipboard is what the panes last put in the system's clipboard,
+	// so a paste tells a file manager's copy from their own.
+	osClipboard []string
+}
+
+// Init makes the window's content.
+func Init(a *app.App) {
+	p := &panesUI{a: a, panes: map[string]*paneView{}, columns: columns.Default}
+	for _, id := range app.Panes {
+		pane := newPaneView(p, id)
+		pane.ui = newPaneWidgets(pane)
+		p.panes[id] = pane
+	}
+	p.split = widgets.NewSplitter(widgets.SplitColumns, p.panes[api.LeftPane].ui.section, p.panes[api.RightPane].ui.section)
+	p.split.Ratio = 0.5
+	header := p.buildHeader()
+	footer := p.buildFooter()
+	content := widgets.NewColumn(header, p.split, footer).WithGap(0)
+	content.AddFlex(p.split, 1)
+	p.root = newRoot(p, content)
+	setTheme(p.root, "dark")
+	p.setHooks()
+
+	a.Mirror.Listen(func(changed *mirror.Changed) { p.changed(changed) })
+	a.OnConnection(func(connected bool) {
+		p.root.Invalidate()
+		invalidateAll(header)
+		if connected {
+			p.loadInfo()
+		}
+	})
+	a.Window.SetContent(p.root)
+	p.syncAll()
+	p.panes[p.activePane()].ui.list.RequestFocus()
+}
+
+// setHooks sets the hooks the panes answer, and the sources' unless the
+// features did.
+func (thisRef *panesUI) setHooks() {
+	a := thisRef.a
+	a.Hooks.RefreshPane = func(pane string) {
+		if found := thisRef.panes[pane]; found != nil {
+			found.refresh()
+		}
+	}
+	a.Hooks.ViewerHost = func(pane string) widget.Component {
+		if found := thisRef.panes[pane]; found != nil {
+			return found.ui.viewer
+		}
+		return nil
+	}
+	a.Hooks.FocusPane = func(pane string) {
+		found := thisRef.panes[pane]
+		if found == nil {
+			return
+		}
+		thisRef.activate(pane)
+		if tab, ok := found.tab(); ok && tab.Kind == api.TerminalTab {
+			if a.Hooks.FocusTerminal != nil {
+				a.Hooks.FocusTerminal(pane)
+			}
+			return
+		}
+		found.ui.list.RequestFocus()
+	}
+	if a.Hooks.Sources == nil {
+		var lock sync.Mutex
+		var sources []api.SourceDescription
+		thisRef.a.Mirror.Listen(func(changed *mirror.Changed) {
+			if changed.Whole {
+				lock.Lock()
+				sources = nil
+				lock.Unlock()
+			}
+		})
+		a.Hooks.Sources = func(ctx context.Context) ([]api.SourceDescription, error) {
+			lock.Lock()
+			found := sources
+			lock.Unlock()
+			if found != nil {
+				return found, nil
+			}
+			found, err := a.API.Connections.Sources(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if found == nil {
+				found = []api.SourceDescription{}
+			}
+			lock.Lock()
+			sources = found
+			lock.Unlock()
+			return found, nil
+		}
+	}
+}
+
+// loadInfo asks the daemon its system (the toolbar lists the disks on
+// Windows).
+func (thisRef *panesUI) loadInfo() {
+	var info api.DaemonInfo
+	thisRef.a.Go(func(ctx context.Context) error {
+		var err error
+		info, err = thisRef.a.API.Daemon.Info(ctx)
+		return err
+	}, func(err error) {
+		if err == nil && info.OS != thisRef.os {
+			thisRef.os = info.OS
+			for _, pane := range thisRef.panes {
+				pane.ui.renderChrome()
+			}
+		}
+	})
+}
+
+// changed follows the workspace.
+func (thisRef *panesUI) changed(changed *mirror.Changed) {
+	state := thisRef.a.Mirror.State()
+	if changed.Whole {
+		thisRef.archivesKnown = false
+	}
+	if (changed.Whole || changed.Theme) && state != nil {
+		setTheme(thisRef.root, state.Theme)
+	}
+	if changed.Whole || changed.ActivePane {
+		thisRef.pending = ""
+		thisRef.renderActive()
+	}
+	if changed.Whole || len(changed.Tabs) > 0 || len(changed.Panes) > 0 || changed.Clipboard {
+		thisRef.syncAll()
+	}
+	if changed.Whole || changed.Stash {
+		thisRef.stash.render()
+	}
+	if changed.Whole || changed.Jobs || changed.Pairings {
+		thisRef.root.Invalidate()
+	}
+}
+
+func (thisRef *panesUI) syncAll() {
+	for _, id := range app.Panes {
+		pane := thisRef.panes[id]
+		pane.sync()
+		pane.ui.renderChrome()
+	}
+	thisRef.root.RequestLayout()
+}
+
+// activePane is the pane the keys go to: the workspace's, or the one just
+// asked for.
+func (thisRef *panesUI) activePane() string {
+	if thisRef.pending != "" {
+		return thisRef.pending
+	}
+	if state := thisRef.a.Mirror.State(); state != nil && state.ActivePane != "" {
+		return state.ActivePane
+	}
+	return api.LeftPane
+}
+
+// activate makes a pane the active one: the keys go to it at once, the
+// workspace says so a moment later.
+func (thisRef *panesUI) activate(pane string) {
+	if thisRef.activePane() == pane {
+		return
+	}
+	thisRef.pending = pane
+	thisRef.renderActive()
+	thisRef.a.Apply(func(err error) {
+		if err != nil {
+			thisRef.pending = ""
+			thisRef.renderActive()
+		}
+	}, api.Command{ActivatePane: pane})
+}
+
+func (thisRef *panesUI) renderActive() {
+	for _, pane := range thisRef.panes {
+		invalidateAll(pane.ui.section)
+	}
+	if found := thisRef.panes[thisRef.activePane()]; found != nil {
+		if tab, ok := found.tab(); !ok || tab.Kind != api.TerminalTab {
+			if focus := thisRef.a.Window.Focus(); focus == nil || isList(focus) {
+				found.ui.list.RequestFocus()
+			}
+		}
+	}
+}
+
+func isList(c widget.Component) bool {
+	_, ok := c.(*fileList)
+	return ok
+}
+
+// other is the pane opposite.
+func (thisRef *panesUI) other(pane string) *paneView { return thisRef.panes[app.Other(pane)] }
+
+// apply sends commands to the daemon, telling the person when they fail.
+func (thisRef *panesUI) apply(what string, commands ...api.Command) {
+	thisRef.a.Apply(func(err error) {
+		if err != nil {
+			thisRef.failed(what, err)
+		}
+	}, commands...)
+}
+
+// displayOf is a folder tab's folder as a person reads it.
+func (thisRef *panesUI) displayOf(tab api.Tab) string {
+	if tab.Display != "" {
+		return tab.Display
+	}
+	return tab.Place.Path
+}
+
+// sortBy sorts a pane's list by a column, the other way round when it is
+// sorted by it.
+func (thisRef *panesUI) sortBy(pane, column string) {
+	tab, ok := thisRef.panes[pane].folderTab()
+	if !ok {
+		return
+	}
+	current := tab.Sort.Column
+	if current == "" {
+		current = "name"
+	}
+	descending := current == column && !tab.Sort.Descending
+	thisRef.apply("Sort", api.Command{SetTab: &api.SetTab{Tab: tab.ID, Sort: &api.Sort{Column: column, Descending: descending}}})
+}
+
+// withArchives runs fn once the archives' extensions are known (from the
+// sources), at once when they are.
+func (thisRef *panesUI) withArchives(fn func([]string)) {
+	if thisRef.archivesKnown || thisRef.a.Hooks.Sources == nil {
+		fn(thisRef.archives)
+		return
+	}
+	var found []api.SourceDescription
+	thisRef.a.Go(func(ctx context.Context) error {
+		var err error
+		found, err = thisRef.a.Hooks.Sources(ctx)
+		return err
+	}, func(err error) {
+		if err == nil {
+			thisRef.archives = archiveExtensions(found)
+			thisRef.archivesKnown = true
+		}
+		fn(thisRef.archives)
+	})
+}
+
+// --- the window's root ---------------------------------------------------------
+
+// root is the window's content: the keys nobody else took reach it.
+type root struct {
+	widget.Base
+	p *panesUI
+}
+
+func newRoot(p *panesUI, child widget.Component) *root {
+	made := &root{p: p}
+	made.Init(made)
+	made.Add(child)
+	return made
+}
+
+func (thisRef *root) Measure(c layout.Constraints) paint2d.Point {
+	return thisRef.Children()[0].Measure(c)
+}
+
+func (thisRef *root) Arrange(r paint2d.Rect) {
+	thisRef.SetBounds(r)
+	thisRef.Children()[0].Arrange(paint2d.XYWH(0, 0, r.Dx(), r.Dy()))
+}
+
+func (thisRef *root) Paint(ctx *paint2d.Context) {
+	ctx.DrawRect(thisRef.LocalBounds(), paint2d.Fill(colors.bg))
+}
+
+func (thisRef *root) KeyPress(e widget.KeyEvent) bool { return thisRef.p.key(e) }
+
+// TakesKey: with the keyboard given back to the window's content (a menu
+// or a dialog opened from it), Tab still switches the panes.
+func (thisRef *root) TakesKey(e widget.KeyEvent) bool {
+	return e.Key == platform.KeyTab && !e.Mods.Ctrl()
+}
+
+func (thisRef *root) TextInput(r rune) bool { return thisRef.p.typed(r) }
+
+// state is the workspace as the mirror holds it, empty before the first
+// snapshot.
+func (thisRef *panesUI) state() *api.Snapshot {
+	if state := thisRef.a.Mirror.State(); state != nil {
+		return state
+	}
+	return &api.Snapshot{}
+}

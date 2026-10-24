@@ -1,0 +1,160 @@
+package features
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	api "github.com/codemodify/commander/commanderapi"
+)
+
+// fakeTerminals is the daemon's Terminals as a test plays it: each Output
+// call takes the next stream.
+type fakeTerminals struct {
+	api.Terminals
+	lock    sync.Mutex
+	streams []io.ReadCloser
+	opened  int
+	written []string
+	sizes   []api.TerminalSize
+}
+
+func (thisRef *fakeTerminals) Output(ctx context.Context, terminal string) (io.ReadCloser, error) {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	if thisRef.opened >= len(thisRef.streams) {
+		return nil, errors.New("no stream")
+	}
+	thisRef.opened++
+	return thisRef.streams[thisRef.opened-1], nil
+}
+
+func (thisRef *fakeTerminals) Write(ctx context.Context, input api.TerminalInput) error {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	thisRef.written = append(thisRef.written, string(input.Data))
+	return nil
+}
+
+func (thisRef *fakeTerminals) Resize(ctx context.Context, size api.TerminalSize) error {
+	thisRef.lock.Lock()
+	defer thisRef.lock.Unlock()
+	thisRef.sizes = append(thisRef.sizes, size)
+	return nil
+}
+
+// cut is a stream that ends with an error, as a connection cut does.
+type cut struct{ io.Reader }
+
+func (thisRef cut) Read(p []byte) (int, error) {
+	n, err := thisRef.Reader.Read(p)
+	if err == io.EOF {
+		err = errors.New("connection lost")
+	}
+	return n, err
+}
+
+func (cut) Close() error { return nil }
+
+func readSome(t *testing.T, session *termSession, want string) {
+	t.Helper()
+	got := ""
+	deadline := time.Now().Add(5 * time.Second)
+	buffer := make([]byte, 64)
+	for !strings.Contains(got, want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("read %q, want %q", got, want)
+		}
+		n, err := session.Read(buffer)
+		if err != nil {
+			t.Fatalf("read %q then %v", got, err)
+		}
+		got += string(buffer[:n])
+	}
+}
+
+func TestTermSessionReconnects(t *testing.T) {
+	terminals := &fakeTerminals{streams: []io.ReadCloser{
+		cut{strings.NewReader("first screen")},
+		io.NopCloser(strings.NewReader("backlog")),
+	}}
+	connection := newLink()
+	connection.set(true)
+	banners := make(chan string, 10)
+	session := newTermSession(terminals, "t1", connection, func(text string) { banners <- text })
+	_ = session.Resize(100, 30)
+	readSome(t, session, "first screen")
+	// the connection goes: the session waits, telling so, until it is back
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		connection.set(false)
+		time.Sleep(100 * time.Millisecond)
+		connection.set(true)
+	}()
+	readSome(t, session, "\x1bcbacklog")
+	if !strings.Contains(strings.Join(drain(banners), "|"), "reconnecting") {
+		t.Error("no banner while the connection was away")
+	}
+	// writes go while connected, sizes are told again on the new stream
+	_, _ = session.Write([]byte("ls\r"))
+	terminals.lock.Lock()
+	written, sizes := terminals.written, len(terminals.sizes)
+	terminals.lock.Unlock()
+	if len(written) != 1 || written[0] != "ls\r" {
+		t.Errorf("written %q", written)
+	}
+	if sizes < 1 {
+		t.Error("no size told")
+	}
+	// the terminal exits: the stream's end is the session's, with its code
+	session.exit(3)
+	buffer := make([]byte, 16)
+	if _, err := session.Read(buffer); err != io.EOF {
+		t.Errorf("read after the exit: %v", err)
+	}
+	if code, _ := session.Wait(); code != 3 {
+		t.Errorf("code %d", code)
+	}
+	if n, err := session.Write([]byte("x")); n != 1 || err != nil {
+		t.Errorf("a write after the exit: %d %v", n, err)
+	}
+}
+
+func TestTermSessionClose(t *testing.T) {
+	terminals := &fakeTerminals{}
+	connection := newLink()
+	session := newTermSession(terminals, "t1", connection, func(string) {})
+	done := make(chan error, 1)
+	go func() {
+		_, err := session.Read(make([]byte, 8))
+		done <- err
+	}()
+	session.Close()
+	select {
+	case err := <-done:
+		if err != io.EOF {
+			t.Errorf("read after close: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("close did not end the read")
+	}
+	if code, _ := session.Wait(); code != -1 {
+		t.Errorf("code %d", code)
+	}
+}
+
+func drain(c chan string) []string {
+	found := []string{}
+	for {
+		select {
+		case text := <-c:
+			found = append(found, text)
+		default:
+			return found
+		}
+	}
+}
