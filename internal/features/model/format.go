@@ -7,52 +7,28 @@ import (
 	"time"
 
 	api "github.com/codemodify/commander/commanderapi"
+	fmtx "goframework.io/xtend-fmt"
 )
 
-// HumanSize writes a byte count as the old UI did: "512 B", "1.5 KB",
-// "3.0 GB".
-func HumanSize(bytes float64) string {
-	if math.IsNaN(bytes) || math.IsInf(bytes, 0) || bytes < 0 {
-		bytes = 0
-	}
-	if bytes < 1024 {
-		return fmt.Sprintf("%d B", int64(math.Round(bytes)))
-	}
-	units := []string{"K", "M", "G", "T"}
-	unit := -1
-	n := bytes
-	for {
-		n /= 1024
-		unit++
-		if n < 1024 || unit >= len(units)-1 {
-			break
-		}
-	}
-	return fmt.Sprintf("%.1f %sB", n, units[unit])
-}
+// Size writes a byte count as every commander renderer does: xtend-fmt's
+// sizes in JEDEC units ("512 B", "1.5 KB", "23 MB").
+func Size(bytes int64) string { return fmtx.Size(bytes, fmtx.JEDEC) }
 
-// Rate writes bytes a second: "1.5 MB/s"; empty when nothing moves.
+// Rate writes bytes a second ("1.5 MB/s"); empty when nothing moves.
 func Rate(bytesPerSecond float64) string {
 	if bytesPerSecond > 0 {
-		return HumanSize(bytesPerSecond) + "/s"
+		return fmtx.Rate(bytesPerSecond, fmtx.JEDEC)
 	}
 	return ""
 }
 
-// Duration writes seconds left: "45s", "3m 05s", "1h 02m"; empty when
-// unknown.
+// Duration writes seconds left to the second ("45s", "3m05s", "1h02m");
+// empty when unknown.
 func Duration(seconds float64) string {
-	if seconds <= 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+	if seconds <= 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds > math.MaxInt64/float64(time.Second) {
 		return ""
 	}
-	s := int64(math.Round(seconds))
-	switch {
-	case s < 60:
-		return fmt.Sprintf("%ds", s)
-	case s < 3600:
-		return fmt.Sprintf("%dm %02ds", s/60, s%60)
-	}
-	return fmt.Sprintf("%dh %02dm", s/3600, (s%3600)/60)
+	return fmtx.Duration((time.Duration(seconds * float64(time.Second))).Round(time.Second))
 }
 
 // Percent is done of total, 0 to 100, rounded; 0 when the total is
@@ -112,7 +88,7 @@ func ConflictText(conflict api.Conflict) string {
 		label string
 		cell  func(api.Entry) string
 	}{
-		{"Size", func(entry api.Entry) string { return HumanSize(float64(entry.Size)) }},
+		{"Size", func(entry api.Entry) string { return Size(entry.Size) }},
 		{"Created", func(entry api.Entry) string { return ShortTime(entry.Created) }},
 		{"Modified", func(entry api.Entry) string { return ShortTime(entry.Modified) }},
 	}

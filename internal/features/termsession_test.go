@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,9 +86,17 @@ func TestTermSessionReconnects(t *testing.T) {
 	connection := newLink()
 	connection.set(true)
 	banners := make(chan string, 10)
-	session := newTermSession(terminals, "t1", connection, func(text string) { banners <- text })
+	// the view is reset before the backlog is read, once a reconnection
+	var resets atomic.Int32
+	session := newTermSession(terminals, "t1", connection, func(text string) { banners <- text }, func(done func()) {
+		resets.Add(1)
+		go done()
+	})
 	_ = session.Resize(100, 30)
 	readSome(t, session, "first screen")
+	if resets.Load() != 0 {
+		t.Error("the view reset at the first stream")
+	}
 	// the connection goes: the session waits, telling so, until it is back
 	go func() {
 		time.Sleep(50 * time.Millisecond)
@@ -95,7 +104,10 @@ func TestTermSessionReconnects(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		connection.set(true)
 	}()
-	readSome(t, session, "\x1bcbacklog")
+	readSome(t, session, "backlog")
+	if n := resets.Load(); n != 1 {
+		t.Errorf("the view reset %d times for one reconnection", n)
+	}
 	if !strings.Contains(strings.Join(drain(banners), "|"), "reconnecting") {
 		t.Error("no banner while the connection was away")
 	}
@@ -127,7 +139,7 @@ func TestTermSessionReconnects(t *testing.T) {
 func TestTermSessionClose(t *testing.T) {
 	terminals := &fakeTerminals{}
 	connection := newLink()
-	session := newTermSession(terminals, "t1", connection, func(string) {})
+	session := newTermSession(terminals, "t1", connection, func(string) {}, nil)
 	done := make(chan error, 1)
 	go func() {
 		_, err := session.Read(make([]byte, 8))

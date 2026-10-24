@@ -97,7 +97,7 @@ func DecodeText(data []byte) string {
 // "1.0 MB of 9.0 MB — truncated".
 func TextMeta(read, whole int64) string {
 	if whole > read {
-		return HumanSize(float64(read)) + " of " + HumanSize(float64(whole)) + " — truncated"
+		return Size(read) + " of " + Size(whole) + " — truncated"
 	}
-	return HumanSize(float64(whole))
+	return Size(whole)
 }

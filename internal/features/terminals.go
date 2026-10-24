@@ -40,12 +40,11 @@ type terminalEntry struct {
 	view                *terminal.View
 	session             *termSession
 	banner              *widgets.Label
-	root                *keys
+	root                *widgets.FlexBox
 	host                widget.Component
 	exited              bool
 	title               string
 	titleTimer          func() bool
-	copyKeys, pasteKeys []terminal.Binding
 }
 
 func (thisRef *features) initTerminals() {
@@ -92,7 +91,15 @@ func (thisRef *terminals) create(tab api.Tab) *terminalEntry {
 			entry.banner.SetVisible(text != "")
 		})
 	}
-	entry.session = newTermSession(f.a.API.Terminals, entry.terminal, f.link, setBanner)
+	// a reconnection's backlog starts on a clean view: its screen and
+	// scrollback gone, before the backlog is read
+	reset := func(done func()) {
+		f.a.UI.Post(func() {
+			entry.view.Reset()
+			done()
+		})
+	}
+	entry.session = newTermSession(f.a.API.Terminals, entry.terminal, f.link, setBanner, reset)
 	if tab.Terminal.Exited {
 		entry.session.exit(tab.Terminal.ExitCode)
 	}
@@ -101,13 +108,19 @@ func (thisRef *terminals) create(tab api.Tab) *terminalEntry {
 	view.SetScrollback(scrollback)
 	view.SetAccessibleName("Terminal")
 	view.SetDropTypes(PathsType)
-	// Ctrl+Shift+C and V (Command+C and V on a Mac) are this renderer's:
-	// a copy goes to the workspace's clipboard too, a paste takes its text
-	// first, as the web renderer's
-	entry.copyKeys, entry.pasteKeys = view.Bindings(terminal.CommandCopy), view.Bindings(terminal.CommandPaste)
-	view.Bind(terminal.CommandCopy)
-	view.Bind(terminal.CommandPaste)
-	view.SetKeyFilter(func(e widget.KeyEvent) bool { return bound(entry.copyKeys, e) || bound(entry.pasteKeys, e) })
+	// a copy (Ctrl+Shift+C, the menu, a program's) goes to the workspace's
+	// clipboard and the desktop's; a paste (Ctrl+Shift+V, the menu) takes
+	// the workspace's text first, as the web renderer's
+	view.OnCopy(func(text string) {
+		platform.ClipboardSet(text)
+		f.a.Apply(nil, api.Command{SetClipboard: &api.Clipboard{Text: text}})
+	})
+	view.OnPaste(func(text string) string {
+		if state := f.a.Mirror.State(); state != nil && state.Clipboard.Text != "" {
+			return state.Clipboard.Text
+		}
+		return text
+	})
 	view.OnLink(func(uri string) bool {
 		f.a.Window.OpenURI(uri, func(err error) { f.failed("open "+uri, err) })
 		return true
@@ -124,42 +137,21 @@ func (thisRef *terminals) create(tab api.Tab) *terminalEntry {
 	})
 	view.OnContextMenu(func(at paint2d.Point) { thisRef.menu(entry, widget.DeviceOrigin(view).Add(at)) })
 	view.OnDrop(func(e widget.DropEvent) bool { return thisRef.drop(entry, e) })
-	column := widgets.NewColumn(view, entry.banner).WithGap(0)
-	column.AddFlex(view, 1)
-	entry.root = newKeys(column, func(e widget.KeyEvent) bool { return thisRef.key(entry, e) })
+	entry.root = widgets.NewColumn(view, entry.banner).WithGap(0)
+	entry.root.AddFlex(view, 1)
+	// once the terminal exited, any key closes its tab
+	entry.root.OnKey(func(e widget.KeyEvent) bool {
+		if entry.exited && !modifierOnly(e.Key) {
+			thisRef.close(entry)
+			return true
+		}
+		return false
+	})
 	thisRef.entries[tab.ID] = entry
 	if tab.Terminal.Exited {
 		thisRef.showExited(entry, tab)
 	}
 	return entry
-}
-
-// bound tells whether e is one of the keys.
-func bound(keys []terminal.Binding, e widget.KeyEvent) bool {
-	mods := platform.AccelMods(e.Mods)
-	for _, key := range keys {
-		if key.Key == e.Key && key.Mods == mods {
-			return true
-		}
-	}
-	return false
-}
-
-// key hears the keys the view leaves: copy and paste, and, once the
-// terminal exited, any key, which closes the tab.
-func (thisRef *terminals) key(entry *terminalEntry, e widget.KeyEvent) bool {
-	switch {
-	case bound(entry.copyKeys, e):
-		thisRef.copy(entry)
-		return true
-	case bound(entry.pasteKeys, e):
-		thisRef.paste(entry)
-		return true
-	case entry.exited && !modifierOnly(e.Key):
-		thisRef.close(entry)
-		return true
-	}
-	return false
 }
 
 // modifierOnly tells a key that is a modifier on its own.
@@ -169,29 +161,6 @@ func modifierOnly(key platform.Key) bool {
 		return true
 	}
 	return false
-}
-
-// copy copies the selection, to the desktop's clipboard and the
-// workspace's.
-func (thisRef *terminals) copy(entry *terminalEntry) {
-	text := entry.view.SelectedText()
-	if text == "" {
-		return
-	}
-	entry.view.Copy()
-	thisRef.features.a.Apply(nil, api.Command{SetClipboard: &api.Clipboard{Text: text}})
-}
-
-// paste pastes the workspace's clipboard text, else the desktop's.
-func (thisRef *terminals) paste(entry *terminalEntry) {
-	if entry.exited {
-		return
-	}
-	if state := thisRef.features.a.Mirror.State(); state != nil && state.Clipboard.Text != "" {
-		entry.view.Paste(state.Clipboard.Text)
-		return
-	}
-	entry.view.Run(terminal.CommandPaste)
 }
 
 // retitle takes the title the shell sets as the tab's, a moment after the
@@ -224,7 +193,8 @@ func (thisRef *terminals) showExited(entry *terminalEntry, tab api.Tab) {
 	entry.session.exit(tab.Terminal.ExitCode)
 	entry.banner.SetText(fmt.Sprintf("[exited with code %d] — press any key to close", tab.Terminal.ExitCode))
 	entry.banner.SetVisible(true)
-	// the keys go past the view now: the wrapper takes the focus to hear them
+	// the keys go past the view now: its column takes the focus to hear
+	// them (OnKey)
 	entry.root.SetWantsFocus(true)
 	if thisRef.features.a.Window != nil && thisRef.features.a.Window.Focus() == widget.Component(entry.view) {
 		thisRef.features.a.Window.RequestFocus(entry.root)
@@ -455,9 +425,9 @@ func (thisRef *terminals) upload(entry *terminalEntry, places []api.Place) {
 
 // menu is the terminal's context menu.
 func (thisRef *terminals) menu(entry *terminalEntry, at paint2d.Point) {
-	copyItem := widgets.ItemIcon(icon("copy"), "copy", func() { thisRef.copy(entry) })
+	copyItem := widgets.ItemIcon(icon("copy"), "copy", func() { entry.view.Run(terminal.CommandCopy) })
 	copyItem.Disabled = entry.view.SelectedText() == ""
-	pasteItem := widgets.ItemIcon(icon("paste"), "paste", func() { thisRef.paste(entry) })
+	pasteItem := widgets.ItemIcon(icon("paste"), "paste", func() { entry.view.Run(terminal.CommandPaste) })
 	pasteItem.Disabled = entry.exited
 	widgets.ShowContextMenu(entry.view, at,
 		copyItem,

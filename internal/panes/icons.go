@@ -2,12 +2,6 @@ package panes
 
 import (
 	"bytes"
-	"encoding/base64"
-	"fmt"
-	"image"
-	"image/color"
-	"image/png"
-	"strings"
 	"sync"
 
 	"github.com/codemodify/commander/pkg/icons"
@@ -16,96 +10,57 @@ import (
 )
 
 // The icons: commander's pkg/icons (the same SVGs the web renderer's
-// sprite holds), drawn by desktop-ui's SVG rasterizer in any colour, and
-// registered as toolkit icons for the widgets that take one (the tabs,
-// the menus).
+// sprite holds), each parsed once by desktop-ui's SVG pictures and drawn
+// in the colour of its place, and registered as toolkit icons for the
+// widgets that take one (the tabs, the menus).
 
-var svgCache = struct {
+// glyph is a parsed icon: mask for one that wraps a PNG (pkg/icons' help
+// and target), drawn whole in the ink by its coverage; the others are
+// fill:currentColor, drawn with currentColor as the ink.
+type glyph struct {
+	picture *style.SVGPicture
+	mask    bool
+}
+
+var glyphs = struct {
 	sync.Mutex
-	pictures map[string]*style.SVGPicture
-}{pictures: map[string]*style.SVGPicture{}}
+	byName map[string]glyph
+}{byName: map[string]glyph{}}
 
-// picture is an icon of pkg/icons in a colour; nil when it cannot be drawn.
-func picture(name string, col paint2d.Color) *style.SVGPicture {
-	r, g, b := int(col.R*255+0.5), int(col.G*255+0.5), int(col.B*255+0.5)
-	ink := fmt.Sprintf("#%02x%02x%02x", r, g, b)
-	key := name + ink
-	svgCache.Lock()
-	defer svgCache.Unlock()
-	if found, ok := svgCache.pictures[key]; ok {
+// glyphOf is an icon of pkg/icons, parsed on first use; a nil picture when
+// it cannot be drawn.
+func glyphOf(name string) glyph {
+	glyphs.Lock()
+	defer glyphs.Unlock()
+	if found, ok := glyphs.byName[name]; ok {
 		return found
 	}
-	var made *style.SVGPicture
+	var made glyph
 	func() {
 		defer func() { _ = recover() }() // icons.Read panics on a missing asset
-		source := strings.ReplaceAll(string(icons.Read(name)), "currentColor", ink)
-		made, _ = style.ParseSVGPicture([]byte(source))
+		source := icons.Read(name)
+		made.picture, _ = style.ParseSVGPicture(source)
+		made.mask = bytes.Contains(source, []byte("<image"))
 	}()
-	svgCache.pictures[key] = made
+	glyphs.byName[name] = made
 	return made
 }
 
-// drawIcon draws an icon of pkg/icons centred in box, size wide.
+// drawIcon draws an icon of pkg/icons centred in box, size wide, in col.
 func drawIcon(ctx *paint2d.Context, name string, box paint2d.Rect, size float32, col paint2d.Color) {
+	found := glyphOf(name)
+	if found.picture == nil {
+		return
+	}
 	x := box.Min.X + (box.Dx()-size)/2
 	y := box.Min.Y + (box.Dy()-size)/2
 	dst := paint2d.XYWH(float32(int(x+0.5)), float32(int(y+0.5)), size, size)
-	if found := picture(name, col); found != nil {
-		w, h := found.Size()
-		found.Draw(ctx, paint2d.XYWH(0, 0, w, h), dst)
+	w, h := found.picture.Size()
+	if found.mask {
+		found.picture.DrawMask(ctx, paint2d.XYWH(0, 0, w, h), dst, col)
 		return
 	}
-	if found := raster(name, col); found != nil {
-		ctx.DrawImageRect(found, paint2d.XYWH(0, 0, float32(found.Width), float32(found.Height)), dst)
-	}
-}
-
-var rasterCache = struct {
-	sync.Mutex
-	images map[string]*paint2d.Image
-}{images: map[string]*paint2d.Image{}}
-
-// raster is an icon whose SVG only wraps a PNG (pkg/icons' help and
-// target), tinted: style.ParseSVGPicture refuses an embedded <image>.
-func raster(name string, col paint2d.Color) *paint2d.Image {
-	key := fmt.Sprintf("%s%v", name, col)
-	rasterCache.Lock()
-	defer rasterCache.Unlock()
-	if found, ok := rasterCache.images[key]; ok {
-		return found
-	}
-	var made *paint2d.Image
-	func() {
-		defer func() { _ = recover() }()
-		source := string(icons.Read(name))
-		const marker = "data:image/png;base64,"
-		at := strings.Index(source, marker)
-		if at < 0 {
-			return
-		}
-		data := source[at+len(marker):]
-		data = data[:strings.IndexAny(data, `"'`)]
-		raw, err := base64.StdEncoding.DecodeString(data)
-		if err != nil {
-			return
-		}
-		decoded, err := png.Decode(bytes.NewReader(raw))
-		if err != nil {
-			return
-		}
-		bounds := decoded.Bounds()
-		tinted := image.NewNRGBA(bounds)
-		ink := col.NRGBA()
-		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
-			for x := bounds.Min.X; x < bounds.Max.X; x++ {
-				a := color.NRGBAModel.Convert(decoded.At(x, y)).(color.NRGBA).A
-				tinted.SetNRGBA(x, y, color.NRGBA{R: ink.R, G: ink.G, B: ink.B, A: a})
-			}
-		}
-		made = paint2d.NewImageFromNRGBA(tinted)
-	}()
-	rasterCache.images[key] = made
-	return made
+	found.picture.DrawInk(ctx, paint2d.XYWH(0, 0, w, h), dst, col)
 }
 
 var toolIcons = struct {

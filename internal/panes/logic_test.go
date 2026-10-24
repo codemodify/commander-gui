@@ -44,10 +44,31 @@ func indexOf(rows []*Item) func(string) bool {
 	return func(key string) bool { return index[key] }
 }
 
-func TestHumanSize(t *testing.T) {
-	for bytes, want := range map[int64]string{0: "0 B", 1023: "1023 B", 1024: "1.0 KB", 1536 * 1024: "1.5 MB", 5 << 40: "5.0 TB"} {
-		if got := humanSize(bytes); got != want {
-			t.Errorf("humanSize(%d) = %q, want %q", bytes, got, want)
+// The size column: xtend-fmt's sizes in JEDEC units (one decimal under
+// 10), "<DIR>" for a folder not sized.
+func TestSizeColumn(t *testing.T) {
+	pane := &paneView{sizes: map[string]int64{"sized": 23 << 20, "busy": -1}}
+	file := func(size int64) *Item { return &Item{Key: "f", Entry: api.Entry{Size: size}} }
+	for _, c := range []struct {
+		item *Item
+		want string
+	}{
+		{&Item{Parent: true, Folder: true}, ""},
+		{&Item{Key: "plain", Folder: true}, "<DIR>"},
+		{&Item{Key: "busy", Folder: true}, "computing…"},
+		{&Item{Key: "sized", Folder: true}, "23 MB"},
+		{file(0), "0 B"},
+		{file(1023), "1023 B"},
+		{file(1024), "1.0 KB"},
+		{file(1<<20 - 1), "1.0 MB"},
+		{file(1536 * 1024), "1.5 MB"},
+		{file(5 << 40), "5.0 TB"},
+	} {
+		if got := pane.sizeText(c.item); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.item, got, c.want)
+		}
+		if got := string(pane.appendSize([]byte("x"), c.item)); got != "x"+c.want {
+			t.Errorf("%+v appended: %q", c.item, got)
 		}
 	}
 }

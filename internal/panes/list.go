@@ -81,6 +81,8 @@ type fileList struct {
 	barDrag  bool
 	barGrab  float32
 	dropOver bool
+	// text is the paint's buffer for a row's size (fmtx's Append forms)
+	text []byte
 }
 
 func newFileList(pane *paneView) *fileList {
@@ -210,7 +212,8 @@ func (thisRef *fileList) Paint(ctx *paint2d.Context) {
 			case "name":
 				thisRef.paintName(ctx, item, cell, searching, selected, i == cursor, ink)
 			case "size":
-				drawText(ctx, regular, fit(regular, pane.sizeText(item), cell.Dx()), cell, align, dim)
+				thisRef.text = pane.appendSize(thisRef.text[:0], item)
+				drawText(ctx, regular, fit(regular, string(thisRef.text), cell.Dx()), cell, align, dim)
 			case "mtime":
 				if !item.Parent {
 					drawText(ctx, regular, fit(regular, formatTime(item.Entry.Modified), cell.Dx()), cell, align, dim)
@@ -378,7 +381,7 @@ func (thisRef *fileList) KeyPress(e widget.KeyEvent) bool {
 	return thisRef.pane.p.key(e)
 }
 
-func (thisRef *fileList) TextInput(r rune) bool { return thisRef.pane.p.typed(r) }
+// The characters typed in the list climb to the window's root (root.TextInput).
 
 // --- dragging rows out, and dropping on the list -------------------------
 

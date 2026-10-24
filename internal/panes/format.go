@@ -8,26 +8,8 @@ import (
 	api "github.com/codemodify/commander/commanderapi"
 )
 
-// How the panes write sizes, times, permissions and tab titles
-// (commander-web's format.ts). No UI.
-
-// humanSize writes a byte count as the old UI did: "512 B", "1.2 KB".
-func humanSize(bytes int64) string {
-	if bytes < 1024 {
-		return fmt.Sprintf("%d B", max(0, bytes))
-	}
-	units := "KMGTP"
-	n := float64(bytes)
-	unit := -1
-	for {
-		n /= 1024
-		unit++
-		if n < 1024 || unit >= len(units)-1 {
-			break
-		}
-	}
-	return fmt.Sprintf("%.1f %cB", n, units[unit])
-}
+// How the panes write times, permissions and tab titles (commander-web's
+// format.ts; sizes are xtend-fmt's, fmtx.Size in JEDEC units). No UI.
 
 // formatTime writes a time as "YYYY-MM-DD HH:MM" in the local time zone;
 // "" when there is none.

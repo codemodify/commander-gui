@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,16 +27,21 @@ func equalSlice[T comparable](t *testing.T, got, want []T) {
 }
 
 func TestSizesRatesDurations(t *testing.T) {
-	equal(t, HumanSize(0), "0 B")
-	equal(t, HumanSize(1023), "1023 B")
-	equal(t, HumanSize(1536), "1.5 KB")
-	equal(t, HumanSize(3*1024*1024*1024), "3.0 GB")
+	// xtend-fmt's words: one decimal under 10, JEDEC units, no space in 3m05s
+	equal(t, Size(0), "0 B")
+	equal(t, Size(1023), "1023 B")
+	equal(t, Size(1536), "1.5 KB")
+	equal(t, Size(23<<20), "23 MB")
+	equal(t, Size(3*1024*1024*1024), "3.0 GB")
 	equal(t, Rate(0), "")
 	equal(t, Rate(2*1024*1024), "2.0 MB/s")
+	equal(t, Rate(1.5e6), "1.4 MB/s")
 	equal(t, Duration(0), "")
+	equal(t, Duration(math.Inf(1)), "")
 	equal(t, Duration(45), "45s")
-	equal(t, Duration(185), "3m 05s")
-	equal(t, Duration(3720), "1h 02m")
+	equal(t, Duration(44.6), "45s")
+	equal(t, Duration(185), "3m05s")
+	equal(t, Duration(3720), "1h02m")
 	equal(t, Percent(1, 0), 0)
 	equal(t, Percent(1, 3), 33)
 	equal(t, Percent(5, 3), 100)
@@ -130,7 +136,8 @@ func TestProgressShown(t *testing.T) {
 	equal(t, view.File, "a/b.bin")
 	equal(t, view.Current, 25)
 	equal(t, view.Total, 25)
-	equal(t, view.Meta, "1.0 MB / 4.0 MB · 3 / 10 files · 2.0 MB/s · 2s left")
+	// xtend-fmt writes a duration under 10 s with its tenth, rounded or not
+	equal(t, view.Meta, "1.0 MB / 4.0 MB · 3 / 10 files · 2.0 MB/s · 2.0s left")
 	paused := ShownOf(api.Job{Phase: api.Paused, Failures: []string{"x: denied"}, Error: "boom"}, nil)
 	equal(t, paused.Meta, "paused")
 	equal(t, paused.Messages, "x: denied\nboom")

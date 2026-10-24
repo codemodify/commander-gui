@@ -198,15 +198,15 @@ func (thisRef *jobs) makeQueue() {
 		WithGap(8).WithAlign(layout.AlignCenter)
 	scroll := widgets.NewScrollView(thisRef.rows)
 	body := widgets.NewColumn(widgets.NewHeightBox(320, scroll), buttons).WithGap(10)
-	keyed := newKeys(body, func(e widget.KeyEvent) bool {
-		mods := platform.AccelMods(e.Mods)
-		if e.Key == platform.KeyR && mods == platform.ModAlt {
+	// Alt+R: the keys the queue's controls leave climb to its body
+	body.OnKey(func(e widget.KeyEvent) bool {
+		if e.Key == platform.KeyR && platform.AccelMods(e.Mods) == platform.ModAlt {
 			thisRef.startAll()
 			return true
 		}
 		return false
 	})
-	thisRef.queue = thisRef.features.newDialog("Ops Queue", keyed, 640)
+	thisRef.queue = thisRef.features.newDialog("Ops Queue", body, 640)
 }
 
 // showQueue is ShowJobs (F9).

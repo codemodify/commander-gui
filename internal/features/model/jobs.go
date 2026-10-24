@@ -149,7 +149,7 @@ func ShownOf(job api.Job, progress *api.JobProgress) Shown {
 		file = &progress.Current[0]
 	}
 	if progress != nil {
-		parts = append(parts, HumanSize(float64(progress.BytesDone))+" / "+HumanSize(float64(progress.BytesTotal)))
+		parts = append(parts, Size(progress.BytesDone)+" / "+Size(progress.BytesTotal))
 		parts = append(parts, fmt.Sprintf("%d / %d files", progress.FilesDone, progress.FilesTotal))
 	} else if job.Phase == api.Planning {
 		parts = append(parts, "counting…")

@@ -59,9 +59,20 @@ func (thisRef *panesUI) buildHeader() widget.Component {
 func (thisRef *panesUI) buildFooter() widget.Component {
 	a := thisRef.a
 	active := func() string { return thisRef.activePane() }
+	// The F-key bar's buttons stand for keys: the keyboard stays where the
+	// keys go, the active pane, so what a button opens gives it back
+	// there. A Button takes the focus on a press whatever it wants
+	// (desktop-ui-widgets' Button.MousePress), so each gives it back to
+	// the pane before it runs.
 	shortcut := func(key, text string, run func()) *widgets.Button {
-		made := widgets.NewButton(key+" "+text, run)
+		made := widgets.NewButton(key+" "+text, func() {
+			if a.Hooks.FocusPane != nil {
+				a.Hooks.FocusPane(active())
+			}
+			run()
+		})
 		made.Tip = key + " — " + text
+		made.SetWantsFocus(false)
 		return made
 	}
 	left := []widget.Component{

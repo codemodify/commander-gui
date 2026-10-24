@@ -275,7 +275,7 @@ func (thisRef *viewer) text(v *viewerPane, place api.Place, live func() bool) {
 // describe shows a file that is not text: what file(1) would say of it.
 func (thisRef *viewer) describe(v *viewerPane, place api.Place, whole int64, live func() bool) {
 	f := thisRef.features
-	v.meta.SetText(model.HumanSize(float64(whole)))
+	v.meta.SetText(model.Size(whole))
 	summary := widgets.NewLabel("inspecting…")
 	summary.Bold = true
 	details := widgets.NewMonoTextView("", "")
@@ -370,7 +370,7 @@ func (thisRef *viewer) markdown(v *viewerPane, place api.Place, live func() bool
 		v.setBody(document)
 		v.meta.SetText("")
 		if whole >= 0 {
-			v.meta.SetText(model.HumanSize(float64(whole)))
+			v.meta.SetText(model.Size(whole))
 		}
 	})
 }

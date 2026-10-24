@@ -11,6 +11,7 @@ import (
 	"github.com/codemodify/commander-gui/internal/app"
 	api "github.com/codemodify/commander/commanderapi"
 	"goframework.io/app-spec/protocol"
+	fmtx "goframework.io/xtend-fmt"
 )
 
 // One pane: what its active tab shows (commander-web's pane.ts). A folder
@@ -804,20 +805,27 @@ func (thisRef *paneView) clearSelection() {
 
 // sizeText is a row's size column.
 func (thisRef *paneView) sizeText(item *Item) string {
+	return string(thisRef.appendSize(nil, item))
+}
+
+// appendSize appends a row's size column to dst: "2.4 MB" (fmtx.Size in
+// JEDEC units, as Windows writes them), "<DIR>" for a folder not sized
+// (commander's word).
+func (thisRef *paneView) appendSize(dst []byte, item *Item) []byte {
 	switch {
 	case item.Parent:
-		return ""
+		return dst
 	case item.Folder:
 		size, ok := thisRef.sizes[item.Key]
 		switch {
 		case !ok:
-			return "<DIR>"
+			return append(dst, "<DIR>"...)
 		case size < 0:
-			return "computing…"
+			return append(dst, "computing…"...)
 		}
-		return humanSize(size)
+		return fmtx.AppendSize(dst, size, fmtx.JEDEC)
 	}
-	return humanSize(item.Entry.Size)
+	return fmtx.AppendSize(dst, item.Entry.Size, fmtx.JEDEC)
 }
 
 // message is what the list says under its rows: why the folder could not

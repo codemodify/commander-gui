@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	api "github.com/codemodify/commander/commanderapi"
 	client "goframework.io/app-plugin/client"
 	ui "goframework.io/desktop-ui"
+	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
@@ -242,6 +244,57 @@ func TestLive(t *testing.T) {
 	if got := l.cursor(left); got != "photos" {
 		t.Errorf("typing ph put the cursor on %q", got)
 	}
+
+	// with the keyboard on nothing, typed text and keys reach the window's
+	// content, and nothing takes the focus to hear them
+	list := l.p.panes[left].ui.list
+	l.window.RequestFocus(nil)
+	l.pump(800 * time.Millisecond) // a new search, past type-to-search's pause
+	l.text("em")
+	if got := l.cursor(left); got != "empty" {
+		t.Errorf("typing em with nothing focused put the cursor on %q", got)
+	}
+	l.key(platform.KeyDown, 0, 0)
+	if got := l.cursor(left); got != "link-to-docs" {
+		t.Errorf("Down with nothing focused put the cursor on %q", got)
+	}
+	if focus := l.window.Focus(); focus != nil {
+		t.Errorf("%T took the focus", focus)
+	}
+	list.RequestFocus()
+
+	// a menu from the path bar, which a click does not focus, gives the
+	// keyboard back to the list; a dialog from the F-key bar too
+	pb := widget.DeviceBounds(l.p.panes[left].ui.pathBand)
+	l.click(paint2d.Pt(pb.Min.X+40, pb.Min.Y+pb.Dy()/2), platform.ButtonRight, 0)
+	if l.window.Popup() == nil {
+		t.Error("no path menu")
+	}
+	l.shot("05-path-menu")
+	l.key(platform.KeyEscape, 0, 0)
+	if focus := l.window.Focus(); focus != widget.Component(list) {
+		t.Errorf("after the path menu the keyboard is on %T", focus)
+	}
+	var mkdir *widgets.Button
+	widget.Walk(l.window.Content(), func(c widget.Component) {
+		if button, ok := c.(*widgets.Button); ok && strings.Contains(button.Text, "MkDir") {
+			mkdir = button
+		}
+	})
+	if mkdir == nil {
+		t.Fatal("no F7 button")
+	}
+	mb := widget.DeviceBounds(mkdir)
+	l.pump(600 * time.Millisecond)
+	l.click(paint2d.Pt(mb.Min.X+mb.Dx()/2, mb.Min.Y+mb.Dy()/2), platform.ButtonLeft, 0)
+	if l.window.Overlay() == nil {
+		t.Error("the F7 button opened no dialog")
+	}
+	l.key(platform.KeyEscape, 0, 0)
+	if focus := l.window.Focus(); focus != widget.Component(list) {
+		t.Errorf("after the F7 button's dialog the keyboard is on %T", focus)
+	}
+	list.RequestFocus()
 
 	// Ctrl+A selects all, a plain click clears it; Ctrl+click and
 	// Shift+click

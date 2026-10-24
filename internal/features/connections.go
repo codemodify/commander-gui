@@ -218,7 +218,7 @@ func (thisRef *connections) volumeItems(pane string, volumes []api.Volume) []*wi
 			text = volume.Place.Path
 		}
 		if volume.Total > 0 {
-			text += "    " + model.HumanSize(float64(volume.Free)) + " free of " + model.HumanSize(float64(volume.Total))
+			text += "    " + model.Size(volume.Free) + " free of " + model.Size(volume.Total)
 		} else if volume.Label != "" {
 			text += "    " + volume.Place.Path
 		}

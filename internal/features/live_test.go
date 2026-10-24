@@ -239,13 +239,49 @@ func TestLiveTerminal(t *testing.T) {
 		t.Errorf("the terminal is %dx%d cells", columns, rows)
 	}
 	l.shot("terminal")
-	// the menu and copy: select all, Ctrl+Shift+C puts the text in the workspace's clipboard
+	// copy: select all, Ctrl+Shift+C (the view's own key, through OnCopy)
+	// puts the text in the workspace's clipboard and the desktop's
 	entry.view.SelectAll()
 	l.window.RequestFocus(entry.view)
 	l.key(platform.KeyC, platform.ModCtrl|platform.ModShift)
 	l.until("the workspace's clipboard", 10*time.Second, func() bool {
 		return strings.Contains(l.a.Mirror.State().Clipboard.Text, "gf-term-features")
 	})
+	if !strings.Contains(platform.ClipboardGet(), "gf-term-features") {
+		t.Errorf("the desktop's clipboard holds %q", platform.ClipboardGet())
+	}
+	// paste: Ctrl+Shift+V (through OnPaste) pastes the workspace's text
+	// before the desktop's
+	platform.ClipboardSet("echo gf-from''-desktop")
+	paste := "echo gf-from''-workspace"
+	l.apply(api.Command{SetClipboard: &api.Clipboard{Text: paste}})
+	l.until("the workspace's clipboard set", 10*time.Second, func() bool { return l.a.Mirror.State().Clipboard.Text == paste })
+	l.key(platform.KeyV, platform.ModCtrl|platform.ModShift)
+	entry.view.SendInput([]byte("\r"))
+	l.until("the paste run", 10*time.Second, func() bool { return strings.Contains(screen(entry), "gf-from-workspace") })
+	if strings.Contains(screen(entry), "gf-from-desktop") {
+		t.Error("the desktop's clipboard was pasted")
+	}
+	// a reconnection starts on a reset view: a line written to the
+	// emulator itself is shown, then gone with the reset, the backlog
+	// shown again
+	entry.view.Emulator().WriteString("\r\ngf-local-line")
+	l.until("the emulator's own line shown", 5*time.Second, func() bool { return strings.Contains(screen(entry), "gf-local-line") })
+	l.shot("terminal-local-line")
+	entry.session.lock.Lock()
+	stream := entry.session.stream
+	entry.session.lock.Unlock()
+	l.features.link.set(false)
+	stream.Close()
+	l.pump(200 * time.Millisecond)
+	l.features.link.set(true)
+	l.until("the backlog after the reset", 10*time.Second, func() bool {
+		text := screen(entry)
+		return !strings.Contains(text, "gf-local-line") && strings.Contains(text, "gf-from-workspace")
+	})
+	l.shot("terminal-reconnected")
+	entry.view.SendInput([]byte("echo gf-after''-reconnect\r"))
+	l.until("the terminal working again", 10*time.Second, func() bool { return strings.Contains(screen(entry), "gf-after-reconnect") })
 	entry.view.SendInput([]byte("exit 3\r"))
 	l.until("the exit", 10*time.Second, func() bool { return entry.exited })
 	if !strings.Contains(entry.banner.Text, "exited with code 3") {
@@ -260,6 +296,39 @@ func TestLiveTerminal(t *testing.T) {
 	if len(l.features.terminals.entries) != 0 {
 		t.Error("the view outlived its tab")
 	}
+}
+
+// Alt+R in the queue: the key its controls leave climbs to the dialog's
+// body (OnKey), which starts the queued jobs.
+func TestLiveQueueKeys(t *testing.T) {
+	l := newLive(t)
+	if l.home == "" {
+		t.Skip("COMMANDER_HOME names no sample home")
+	}
+	target := api.Place{Path: filepath.ToSlash(filepath.Join(l.home, fmt.Sprintf("queued-%d", time.Now().UnixNano())))}
+	l.call(func(ctx context.Context) error { return l.a.API.Files.Mkdir(ctx, target) })
+	t.Cleanup(func() { os.RemoveAll(filepath.FromSlash(target.Path)) })
+	var id string
+	l.call(func(ctx context.Context) error {
+		var err error
+		id, err = l.a.API.Jobs.Start(ctx, api.JobRequest{Kind: api.CopyJob, Queue: true, Target: target,
+			Sources: []api.Place{{Path: filepath.ToSlash(filepath.Join(l.home, "docs/readme.md"))}}})
+		return err
+	})
+	l.until("the job queued", 10*time.Second, func() bool { job, ok := l.a.Mirror.Job(id); return ok && job.Phase == api.Queued })
+	l.a.Hooks.ShowJobs()
+	l.pump(200 * time.Millisecond)
+	l.window.RequestFocus(l.features.jobs.runAll)
+	l.shot("ops-queue-queued")
+	l.key(platform.KeyR, platform.ModAlt)
+	l.until("the job done", 20*time.Second, func() bool { job, _ := l.a.Mirror.Job(id); return job.Phase == api.Done })
+	if _, err := os.Stat(filepath.Join(filepath.FromSlash(target.Path), "readme.md")); err != nil {
+		t.Error(err)
+	}
+	l.features.jobs.queue.close()
+	l.call(func(ctx context.Context) error {
+		return l.a.API.Jobs.Control(ctx, api.JobControl{ID: id, Action: "forget"})
+	})
 }
 
 func TestLiveViewer(t *testing.T) {

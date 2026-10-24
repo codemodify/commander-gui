@@ -15,7 +15,6 @@ import (
 	"github.com/codemodify/commander/pkg/mirror"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
-	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
 )
@@ -287,7 +286,10 @@ func (thisRef *panesUI) withArchives(fn func([]string)) {
 
 // --- the window's root ---------------------------------------------------------
 
-// root is the window's content: the keys nobody else took reach it.
+// root is the window's content: the keys and the characters typed that
+// nobody else took reach it, from the focus or with the keyboard on
+// nothing. The panes' menus and dialogs are shown from it; as they close,
+// the window gives the keyboard back to what had it (the active list).
 type root struct {
 	widget.Base
 	p *panesUI
@@ -314,12 +316,6 @@ func (thisRef *root) Paint(ctx *paint2d.Context) {
 }
 
 func (thisRef *root) KeyPress(e widget.KeyEvent) bool { return thisRef.p.key(e) }
-
-// TakesKey: with the keyboard given back to the window's content (a menu
-// or a dialog opened from it), Tab still switches the panes.
-func (thisRef *root) TakesKey(e widget.KeyEvent) bool {
-	return e.Key == platform.KeyTab && !e.Mods.Ctrl()
-}
 
 func (thisRef *root) TextInput(r rune) bool { return thisRef.p.typed(r) }
 

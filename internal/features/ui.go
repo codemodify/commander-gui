@@ -163,33 +163,6 @@ func dim(text string) *widgets.Label {
 	return l
 }
 
-// keys wraps a component to hear the keys its focused descendants leave:
-// a dialog's own shortcuts (Alt+R in the queue), the key that closes an
-// exited terminal.
-type keys struct {
-	widget.Base
-	child widget.Component
-	onKey func(e widget.KeyEvent) bool
-}
-
-func newKeys(child widget.Component, onKey func(e widget.KeyEvent) bool) *keys {
-	k := &keys{child: child, onKey: onKey}
-	k.Init(k)
-	k.Add(child)
-	return k
-}
-
-func (thisRef *keys) Measure(c layout.Constraints) paint2d.Point { return thisRef.child.Measure(c) }
-
-func (thisRef *keys) Arrange(r paint2d.Rect) {
-	thisRef.SetBounds(r)
-	thisRef.child.Arrange(paint2d.XYWH(0, 0, r.Dx(), r.Dy()))
-}
-
-func (thisRef *keys) KeyPress(e widget.KeyEvent) bool {
-	return thisRef.onKey != nil && thisRef.onKey(e)
-}
-
 // sized holds a component at a size (1x pixels; 0: the child's own).
 func sized(w, h float32, child widget.Component) widget.Component {
 	s := &fixed{w: w, h: h, child: child}

@@ -43,7 +43,7 @@ func (thisRef *link) state() (connected bool, generation int, changed <-chan str
 // termSession is a terminal tab's terminal as desktop-ui-terminal's
 // session: its output is Terminals.Output, opened again when the
 // connection comes back (the backlog the daemon sends first repaints a
-// screen reset for it), what is typed goes to Terminals.Write, the size to
+// view reset for it), what is typed goes to Terminals.Write, the size to
 // Terminals.Resize. It ends (io.EOF) when the tab says the terminal exited,
 // and Wait tells the code then; Close ends it from this side.
 type termSession struct {
@@ -53,6 +53,9 @@ type termSession struct {
 	// banner tells the view's banner what to say ("" hides it), from any
 	// goroutine.
 	banner func(string)
+	// reset resets the view (terminal.View.Reset, on the UI goroutine)
+	// before a reconnection's backlog, calling done once it has.
+	reset func(done func())
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -61,7 +64,6 @@ type termSession struct {
 	stream           io.ReadCloser
 	opened           bool
 	openedGeneration int
-	pending          []byte
 	columns, rows    int
 
 	exited   chan struct{}
@@ -69,9 +71,9 @@ type termSession struct {
 	code     int
 }
 
-func newTermSession(terminals api.Terminals, id string, connection *link, banner func(string)) *termSession {
+func newTermSession(terminals api.Terminals, id string, connection *link, banner func(string), reset func(done func())) *termSession {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &termSession{terminals: terminals, id: id, link: connection, banner: banner, ctx: ctx, cancel: cancel,
+	return &termSession{terminals: terminals, id: id, link: connection, banner: banner, reset: reset, ctx: ctx, cancel: cancel,
 		exited: make(chan struct{})}
 }
 
@@ -99,12 +101,6 @@ func (thisRef *termSession) ended() bool {
 func (thisRef *termSession) Read(p []byte) (int, error) {
 	for {
 		thisRef.lock.Lock()
-		if len(thisRef.pending) > 0 {
-			n := copy(p, thisRef.pending)
-			thisRef.pending = thisRef.pending[n:]
-			thisRef.lock.Unlock()
-			return n, nil
-		}
 		stream := thisRef.stream
 		thisRef.lock.Unlock()
 		if stream != nil {
@@ -146,11 +142,13 @@ func (thisRef *termSession) Read(p []byte) (int, error) {
 			continue
 		}
 		thisRef.lock.Lock()
-		if thisRef.opened {
-			// the stream starts with what the terminal wrote lately: a
-			// fresh screen takes it
-			thisRef.pending = []byte("\x1bc")
+		again = thisRef.opened
+		thisRef.lock.Unlock()
+		if again && !thisRef.startOver() {
+			opened.Close()
+			continue
 		}
+		thisRef.lock.Lock()
 		thisRef.opened, thisRef.openedGeneration = true, generation
 		thisRef.stream = opened
 		columns, rows := thisRef.columns, thisRef.rows
@@ -159,6 +157,23 @@ func (thisRef *termSession) Read(p []byte) (int, error) {
 		if columns > 0 && rows > 0 {
 			go thisRef.sendSize(columns, rows)
 		}
+	}
+}
+
+// startOver resets the view before a reopened stream, which starts with
+// what the terminal wrote lately; false when the session was closed first.
+func (thisRef *termSession) startOver() bool {
+	if thisRef.reset == nil {
+		return true
+	}
+	done := make(chan struct{})
+	var once sync.Once
+	thisRef.reset(func() { once.Do(func() { close(done) }) })
+	select {
+	case <-done:
+		return true
+	case <-thisRef.ctx.Done():
+		return false
 	}
 }
 

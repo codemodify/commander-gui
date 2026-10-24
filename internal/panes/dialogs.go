@@ -8,6 +8,7 @@ import (
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/widget"
+	fmtx "goframework.io/xtend-fmt"
 )
 
 // The panes' dialogs, desktop-ui-widgets' message boxes and cards in a
@@ -15,28 +16,19 @@ import (
 // properties dialog): info, confirm, input, the op-confirm dialog with its
 // Exclude filter, the drop dialog, the properties.
 
-// from is what a dialog opens from, and gives the keyboard back to: the
-// active pane's list.
-func (thisRef *panesUI) from() widget.Component {
-	if pane := thisRef.panes[thisRef.activePane()]; pane != nil && pane.ui.list.Visible() {
-		return pane.ui.list
-	}
-	return thisRef.root
-}
-
 // failed shows an error a call returned.
 func (thisRef *panesUI) failed(what string, err error) {
-	widgets.Info(thisRef.from(), "Info", fmt.Sprintf("%s: %v", what, err), nil)
+	widgets.Info(thisRef.root, "Info", fmt.Sprintf("%s: %v", what, err), nil)
 }
 
 // info shows a message.
 func (thisRef *panesUI) info(message string) {
-	widgets.Info(thisRef.from(), "Info", message, nil)
+	widgets.Info(thisRef.root, "Info", message, nil)
 }
 
 // confirm asks a yes or no question; yes runs on yes.
 func (thisRef *panesUI) confirm(message string, yes func()) {
-	widgets.Confirm(thisRef.from(), "Confirm", message, func(ok bool) {
+	widgets.Confirm(thisRef.root, "Confirm", message, func(ok bool) {
 		if ok {
 			yes()
 		}
@@ -45,7 +37,7 @@ func (thisRef *panesUI) confirm(message string, yes func()) {
 
 // input asks for a line of text: done gets it trimmed, never empty.
 func (thisRef *panesUI) input(title, initial, accept string, done func(string)) {
-	box := widgets.PromptFor(thisRef.from(), title, "", widgets.MessageBoxInput{Text: initial, Required: true, AcceptLabel: accept}, func(text string, ok bool) {
+	box := widgets.PromptFor(thisRef.root, title, "", widgets.MessageBoxInput{Text: initial, Required: true, AcceptLabel: accept}, func(text string, ok bool) {
 		if text = strings.TrimSpace(text); ok && text != "" {
 			done(text)
 		}
@@ -67,7 +59,7 @@ func (thisRef *panesUI) card(title string, body widget.Component, buttons ...wid
 	overlay.Modal = true
 	overlay.MinCardW = 480
 	panel.OnClose = func() { widget.DismissOverlay(panel) }
-	widget.ShowOverlay(thisRef.from(), overlay)
+	widget.ShowOverlay(thisRef.root, overlay)
 	return panel, overlay
 }
 
@@ -272,9 +264,9 @@ func describe(name string, place api.Place, stat api.Entry, statErr error, inspe
 	case sizeErr != nil:
 		lines = append(lines, "Size:        (error: "+sizeErr.Error()+")")
 	case size != nil:
-		lines = append(lines, fmt.Sprintf("Size:        %s  (%d file(s), %d dir(s))", humanSize(size.Bytes), size.Files, size.Folders))
+		lines = append(lines, fmt.Sprintf("Size:        %s  (%d file(s), %d dir(s))", fmtx.Size(size.Bytes, fmtx.JEDEC), size.Files, size.Folders))
 	default:
-		lines = append(lines, fmt.Sprintf("Size:        %s (%d bytes)", humanSize(stat.Size), stat.Size))
+		lines = append(lines, fmt.Sprintf("Size:        %s (%d bytes)", fmtx.Size(stat.Size, fmtx.JEDEC), stat.Size))
 	}
 	dash := func(s string) string {
 		if s == "" {

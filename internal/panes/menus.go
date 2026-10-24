@@ -31,7 +31,7 @@ func disabled(made *widgets.MenuItem, off bool) *widgets.MenuItem {
 func separator() *widgets.MenuItem { return &widgets.MenuItem{Separator: true} }
 
 func (thisRef *panesUI) showMenu(at paint2d.Point, items ...*widgets.MenuItem) {
-	widgets.ShowContextMenu(thisRef.from(), at, items...)
+	widgets.ShowContextMenu(thisRef.root, at, items...)
 }
 
 // rowMenu is an entry's menu; it acts on the selection when the entry is
@@ -174,7 +174,7 @@ func (thisRef *panesUI) tabMenu(paneID string, tab api.Tab, at paint2d.Point) {
 		item("edit", "rename", func() {
 			// an empty title gives the tab its folder's name back, so the
 			// field may be left empty here
-			widgets.Prompt(thisRef.from(), "Tab title (empty: the folder's name)", "", tab.Title, func(text string, ok bool) {
+			widgets.Prompt(thisRef.root, "Tab title (empty: the folder's name)", "", tab.Title, func(text string, ok bool) {
 				if ok {
 					title := strings.TrimSpace(text)
 					thisRef.apply("Rename tab", api.Command{SetTab: &api.SetTab{Tab: tab.ID, Title: &title}})

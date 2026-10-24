@@ -10,8 +10,9 @@ import (
 
 // The window's keys (commander-web's keys.ts): the pane's keys, the
 // F-keys, the Ctrl combinations; the features' keys call their hooks.
-// Keys reach here from the active pane's list (which takes Tab), and from
-// anything else that did not take them. A text field keeps its keys; a
+// Keys and typed text reach here on their way up from the focus (the
+// active pane's list takes Tab), and with the keyboard on nothing, as the
+// window gives them to its content. A text field keeps its keys; a
 // terminal keeps them while the active pane shows it (a dialog has the
 // keyboard while it is up: the window gives it the keys).
 
@@ -38,14 +39,6 @@ func (thisRef *panesUI) keyOwner() (field, terminal bool) {
 
 // key handles a key; it tells whether it took it.
 func (thisRef *panesUI) key(e widget.KeyEvent) bool {
-	// with the keyboard on nothing (what had it left the window), the
-	// window gives the keys to its content but drops what they type: the
-	// active list takes it back, before the text of this key comes
-	if focus := thisRef.a.Window.Focus(); focus == nil || focus == widget.Component(thisRef.root) {
-		if pane := thisRef.panes[thisRef.activePane()]; pane.ui.list.Visible() {
-			pane.ui.list.RequestFocus()
-		}
-	}
 	field, terminal := thisRef.keyOwner()
 	if field {
 		return false
