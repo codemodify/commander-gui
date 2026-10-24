@@ -1,6 +1,7 @@
 package panes
 
 import (
+	"goframework.io/desktop-ui/chrome"
 	"time"
 
 	"github.com/codemodify/commander/pkg/columns"
@@ -354,12 +355,10 @@ func (thisRef *fileList) MouseRelease(e widget.MouseEvent) bool {
 }
 
 func (thisRef *fileList) MouseWheel(e widget.MouseEvent) bool {
-	delta := e.Scroll.Y
-	if !e.Precise {
-		delta *= 3 * thisRef.rowHeight()
-	}
+	// the framework's own lists' wheel: its direction, its step, a
+	// touchpad's precise pixels
 	before := thisRef.offset
-	thisRef.offset -= delta
+	thisRef.offset += chrome.WheelDelta(e.Scroll.Y, thisRef.rowHeight(), e.Precise)
 	thisRef.clampOffset()
 	thisRef.lastRow = -1
 	if thisRef.offset == before {
