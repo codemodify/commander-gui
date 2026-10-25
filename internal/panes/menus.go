@@ -107,7 +107,7 @@ func (thisRef *panesUI) rowMenu(paneID string, row *Item, at paint2d.Point) {
 		)
 		thisRef.showMenu(at, menu...)
 	}
-	if one && !row.Folder && onDisk(place) {
+	if one && !row.Folder {
 		thisRef.withArchives(func(extensions []string) { show(isArchive(row.Entry.Name, extensions)) })
 		return
 	}
@@ -144,7 +144,7 @@ func (thisRef *panesUI) tabMenu(paneID string, tab api.Tab, at paint2d.Point) {
 	isFolder := tab.Kind == api.FolderTab
 	bookmarked := false
 	for _, found := range state.Bookmarks {
-		if isFolder && samePlace(found.Place, tab.Place) {
+		if isFolder && found.Place.Equal(tab.Place) {
 			bookmarked = true
 		}
 	}
@@ -243,7 +243,7 @@ func (thisRef *panesUI) bookmarkItems(paneID string) []*widgets.MenuItem {
 	bookmarks := thisRef.state().Bookmarks
 	here := false
 	for _, bookmark := range bookmarks {
-		if ok && samePlace(bookmark.Place, folder) {
+		if ok && bookmark.Place.Equal(folder) {
 			here = true
 		}
 	}
@@ -300,7 +300,7 @@ func (thisRef *panesUI) historyMenu(paneID string, at paint2d.Point, forward boo
 			text = "/"
 		}
 		if step.Place.Archive != "" {
-			text, icon = step.Place.Archive+":/"+step.Place.Path, "pack"
+			text, icon = archivePath(step.Place), "pack"
 		}
 		place := step.Place
 		menu = append(menu, item(icon, text, func() { thisRef.navigate(paneID, place) }))

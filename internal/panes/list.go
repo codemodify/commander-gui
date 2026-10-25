@@ -12,17 +12,20 @@ import (
 	paint2d "goframework.io/graphics-paint2d"
 )
 
-// The file list: desktop-ui-widgets' TableView under pkg/columns' header,
-// its rows painted as commander-web's .row (RowPaint): folders in the
+// The file list: desktop-ui-widgets' TableView with pkg/columns' columns,
+// its header painted as commander-web's .col-hdr (HeaderPaint: small dim
+// capitals, the sort's mark beside the title), its rows as commander-web's
+// .row (RowPaint): folders in the
 // accent, alternating rows, the cursor outlined apart from the selection
 // (the hot colour), a link's target after its name. The table keeps the
 // cursor apart from the selection (SelectMarks: the arrows, the page keys,
 // type-ahead and a click move the cursor; Insert, Shift and Ctrl select),
 // paints only the rows in sight, scrolls, drags the rows out and takes the
-// context key. The pane's View stays what the cursor, the selection and
+// context key; the ".." row is entered, never selected (Selectable). The
+// pane's View stays what the cursor, the selection, the Shift anchor and
 // the scroll are, by key: the table reports to it (OnSelect,
-// OnSelectionChange), and the pane gives the table its rows again after a
-// change (sync).
+// OnSelectionChange, Anchor), and the pane gives the table its rows and
+// those three again after a change (sync, SetSelection).
 //
 // fileList wraps the table for what a file manager's pane needs beyond it:
 // Tab (switching the panes) taken before the window moves the focus, a
@@ -60,8 +63,11 @@ func newFileList(pane *paneView) *fileList {
 	table.SearchColumn = columnIndex(pane.p.columns, "name")
 	table.CellText = made.cellText
 	table.RowPaint = made.paintRow
+	table.HeaderPaint = made.paintHeader
 	table.OnSelect = made.cursorMoved
 	table.OnSelectionChange = made.marked
+	// the ".." row is entered, never selected
+	table.Selectable = func(row int) bool { return row >= 0 && row < len(pane.rows) && !pane.rows[row].Parent }
 	table.OnActivate = func(row int) {
 		if row >= 0 && row < len(pane.rows) {
 			pane.p.open(pane.id, pane.rows[row])
@@ -83,9 +89,10 @@ func newFileList(pane *paneView) *fileList {
 		}
 	}
 	table.OnDrag = func(rows []int) *widget.Drag {
+		// the selection: never the ".." row (Selectable)
 		var items []*Item
 		for _, row := range rows {
-			if row >= 0 && row < len(pane.rows) && !pane.rows[row].Parent {
+			if row >= 0 && row < len(pane.rows) {
 				items = append(items, pane.rows[row])
 			}
 		}
@@ -276,6 +283,46 @@ func (thisRef *fileList) paintRow(ctx *paint2d.Context, box paint2d.Rect, cells 
 	return true
 }
 
+// paintHeader is the header as commander-web's .col-hdr: the tab bar's
+// ground over a rule, each title in small dim capitals (the hovered
+// sortable one in the text's colour), the sort's mark beside the sorted
+// column's title ("NAME ▲").
+func (thisRef *fileList) paintHeader(ctx *paint2d.Context, band paint2d.Rect, cells []paint2d.Rect, states []style.ControlState) bool {
+	model := thisRef.pane.p.columns
+	ctx.DrawRect(band, paint2d.Fill(colors.tabBarBg))
+	rule := dp(thisRef, 1)
+	ctx.DrawRect(paint2d.Rect{Min: paint2d.Pt(band.Min.X, band.Max.Y-rule), Max: band.Max}, paint2d.Fill(colors.borderSubtle))
+	face := font(thisRef, 11, true)
+	for i := range cells {
+		if i >= len(model) || i >= len(thisRef.Columns) {
+			break
+		}
+		title := thisRef.Columns[i].Title
+		if i == thisRef.SortCol && title != "" {
+			if thisRef.SortAsc {
+				title += " ▲"
+			} else {
+				title += " ▼"
+			}
+		}
+		align := 0
+		switch model[i].Align {
+		case "right":
+			align = 2
+		case "center":
+			align = 1
+		}
+		ink := colors.fgDim
+		if model[i].Sortable && i < len(states) && (states[i].Hovered() || states[i].Pressed()) {
+			ink = colors.fg
+		}
+		box := thisRef.cellBox(cells, i)
+		box.Max.Y -= rule
+		drawText(ctx, face, fit(face, title, box.Dx()), box, align, ink)
+	}
+	return true
+}
+
 // paintName is a row's name: a link's target after it, a search's result
 // as its path.
 func (thisRef *fileList) paintName(ctx *paint2d.Context, item *Item, cell paint2d.Rect, searching, selected, cursor bool, ink paint2d.Color) {
@@ -363,16 +410,19 @@ func (thisRef *fileList) KeyPress(e widget.KeyEvent) bool {
 	return thisRef.TableView.KeyPress(e)
 }
 
-// cursorMoved: the table's cursor moved (a click, a key, type-ahead).
+// cursorMoved: the table's cursor moved (a click, a key, type-ahead), and
+// with it, maybe, the Shift anchor.
 func (thisRef *fileList) cursorMoved(row int) {
 	pane := thisRef.pane
 	if row < 0 || row >= len(pane.rows) {
 		return
 	}
+	thisRef.rememberAnchor()
 	pane.cursorFromList(pane.rows[row].Key)
 }
 
-// marked: the table's selection changed; the ".." row is never selected.
+// marked: the table's selection changed (it never holds the ".." row:
+// Selectable).
 func (thisRef *fileList) marked(rows []int) {
 	pane := thisRef.pane
 	view := pane.view()
@@ -381,18 +431,27 @@ func (thisRef *fileList) marked(rows []int) {
 	}
 	clear(view.Selection)
 	for _, row := range rows {
-		if row >= 0 && row < len(pane.rows) && !pane.rows[row].Parent {
-			view.Selection[pane.rows[row].Key] = true
-		}
+		view.Selection[pane.rows[row].Key] = true
 	}
+	thisRef.rememberAnchor()
 	thisRef.Invalidate()
 }
 
+// rememberAnchor keeps the table's Shift anchor in the View, by key, for
+// sync to put back.
+func (thisRef *fileList) rememberAnchor() {
+	pane := thisRef.pane
+	if view := pane.view(); view != nil {
+		view.Anchor = ""
+		if at := thisRef.Anchor(); at >= 0 && at < len(pane.rows) {
+			view.Anchor = pane.rows[at].Key
+		}
+	}
+}
+
 // sync gives the table the pane's rows, its sort and its cursor, and with
-// selection the View's selection (after the rows or the selection changed
-// other than through the table). The table's anchor for Shift is the last
-// row of the selection given (SetSelectedRows), so the View's anchor goes
-// last when it is selected.
+// selection the View's selection and Shift anchor (after the rows or the
+// selection changed other than through the table).
 func (thisRef *fileList) sync(selection bool) {
 	pane := thisRef.pane
 	thisRef.setColumns()
@@ -405,20 +464,24 @@ func (thisRef *fileList) sync(selection bool) {
 		thisRef.SortCol = columnIndex(pane.p.columns, sorted)
 		thisRef.SortAsc = !tab.Sort.Descending
 	}
+	cursor := -1
+	if len(pane.rows) > 0 {
+		cursor = pane.cursorIndex()
+	}
 	view := pane.view()
 	if selection || view == nil {
-		thisRef.pushSelection(view)
-	}
-	thisRef.Selected = -1
-	if len(pane.rows) > 0 {
-		thisRef.Selected = pane.cursorIndex()
+		thisRef.pushSelection(view, cursor)
+	} else {
+		thisRef.SetCursor(cursor)
 	}
 	thisRef.Invalidate()
 }
 
-func (thisRef *fileList) pushSelection(view *app.View) {
+// pushSelection puts the View's selection, cursor and anchor in the table.
+func (thisRef *fileList) pushSelection(view *app.View, cursor int) {
 	pane := thisRef.pane
 	var rows []int
+	anchor := -1
 	if view != nil {
 		for key := range view.Selection {
 			if at, ok := pane.index[key]; ok {
@@ -426,11 +489,11 @@ func (thisRef *fileList) pushSelection(view *app.View) {
 			}
 		}
 		slices.Sort(rows)
-		if at, ok := pane.index[view.Anchor]; ok && view.Selection[view.Anchor] {
-			rows = append(slices.DeleteFunc(rows, func(row int) bool { return row == at }), at)
+		if at, ok := pane.index[view.Anchor]; ok && view.Anchor != "" {
+			anchor = at
 		}
 	}
-	thisRef.SetSelectedRows(rows)
+	thisRef.SetSelection(rows, cursor, anchor)
 }
 
 // --- dropping on the list ----------------------------------------------------

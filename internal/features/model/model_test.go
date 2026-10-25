@@ -297,6 +297,32 @@ func TestPlaces(t *testing.T) {
 	equal(t, DisplayOf(nil, api.Place{}), "/")
 }
 
+// TestNestedPlaces: a place inside an archive inside an archive goes up as
+// the daemon's workspace.Parent and reads as the daemon writes it.
+func TestNestedPlaces(t *testing.T) {
+	inner := api.Place{Archive: "in/b.zip", Outer: []string{"/tmp/a.zip"}}
+	up, ok := Parent(Child(inner, "x"))
+	equal(t, ok && up.Equal(inner), true)
+	up, ok = Parent(inner)
+	equal(t, ok && up.Equal(api.Place{Archive: "/tmp/a.zip", Path: "in"}), true)
+	up, _ = Parent(api.Place{Archive: "c.zip", Outer: []string{"/tmp/a.zip", "b.zip"}})
+	equal(t, up.Equal(api.Place{Archive: "b.zip", Outer: []string{"/tmp/a.zip"}}), true)
+	up, _ = Parent(api.Place{Connection: "c", Archive: "a.zip"})
+	equal(t, up.Equal(api.Place{Connection: "c", Path: ""}), true)
+	equal(t, inner.Equal(api.Place{Archive: "in/b.zip"}), false)
+	equal(t, Base(inner), "b.zip")
+	equal(t, OnDisk(inner), false)
+	equal(t, ReadLimit(Child(inner, "a.txt")), 1<<20)
+	state := &api.Snapshot{Connections: []api.Connection{{ID: "c", Location: "sftp://web1/"}}}
+	equal(t, DisplayOf(state, Child(inner, "docs/a.txt")), "/tmp/a.zip!/in/b.zip!/docs/a.txt")
+	equal(t, DisplayOf(state, api.Place{Archive: "/tmp/a.zip"}), "/tmp/a.zip!/")
+	equal(t, DisplayOf(state, api.Place{Connection: "c", Archive: "a.zip", Outer: nil, Path: "x"}), "sftp://web1/a.zip!/x")
+	equal(t, DisplayOf(state, api.Place{Connection: "c", Archive: "b.zip", Outer: []string{"a.zip"}, Path: "x"}), "sftp://web1/a.zip!/b.zip!/x")
+	// a tab's display, and its folder's, win
+	state.Tabs = []api.Tab{{Kind: api.FolderTab, Place: inner, Display: "/tmp/a.zip!/in/b.zip!/"}}
+	equal(t, DisplayOf(state, Child(inner, "x")), "/tmp/a.zip!/in/b.zip!/x")
+}
+
 func TestTray(t *testing.T) {
 	tray := &Tray{}
 	state := &api.Snapshot{Jobs: []api.Job{job("a", api.Running), job("b", api.Failed)},

@@ -203,7 +203,7 @@ func (thisRef *paneView) sync() {
 		return
 	}
 	key := placeKey(tab.Place)
-	if before, ok := thisRef.seen[tab.ID]; ok && !samePlace(before, tab.Place) {
+	if before, ok := thisRef.seen[tab.ID]; ok && !before.Equal(tab.Place) {
 		thisRef.startOver(tab, before)
 	}
 	thisRef.seen[tab.ID] = tab.Place
@@ -240,7 +240,7 @@ func (thisRef *paneView) startOver(tab api.Tab, before api.Place) {
 	view.Anchor = ""
 	view.Scroll = 0
 	view.Cursor = ""
-	if up, ok := parent(before); ok && samePlace(up, tab.Place) {
+	if up, ok := parent(before); ok && up.Equal(tab.Place) {
 		view.Cursor = base(before)
 	}
 	if thisRef.expected != nil && thisRef.expected.tab == tab.ID && thisRef.expected.key == placeKey(tab.Place) {

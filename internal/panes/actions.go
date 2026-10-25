@@ -97,17 +97,15 @@ func (thisRef *panesUI) open(paneID string, item *Item) {
 		}
 		return
 	}
-	if onDisk(place) {
-		thisRef.withArchives(func(extensions []string) {
-			if isArchive(item.Entry.Name, extensions) {
-				thisRef.navigate(paneID, api.Place{Connection: place.Connection, Archive: place.Path, Path: ""})
-				return
-			}
-			thisRef.openFile(paneID, place)
-		})
-		return
-	}
-	thisRef.openFile(paneID, place)
+	// an archive opens as a folder wherever it lies: on the disk, on a
+	// connection, inside another archive
+	thisRef.withArchives(func(extensions []string) {
+		if isArchive(item.Entry.Name, extensions) {
+			thisRef.navigate(paneID, place.ArchiveRoot())
+			return
+		}
+		thisRef.openFile(paneID, place)
+	})
 }
 
 // openFile opens a file with the system's program when the settings say
@@ -373,7 +371,7 @@ func (thisRef *panesUI) unpack(paneID string, item *Item) {
 			return
 		}
 	}
-	thisRef.start(api.JobRequest{Kind: api.UnpackJob, Sources: []api.Place{{Connection: place.Connection, Archive: place.Path}}, Target: target}, nil)
+	thisRef.start(api.JobRequest{Kind: api.UnpackJob, Sources: []api.Place{place.ArchiveRoot()}, Target: target}, nil)
 }
 
 // --- making and changing entries ---------------------------------------------

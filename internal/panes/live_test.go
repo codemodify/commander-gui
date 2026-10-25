@@ -1,8 +1,11 @@
 package panes
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +22,9 @@ import (
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
+
+	// ws:// addresses (goframework v0.0.5: each network its own import)
+	_ "goframework.io/app-spec/protocol/transport/websocket"
 )
 
 // The panes driven headless against a live commanderd: set
@@ -230,6 +236,8 @@ func TestLive(t *testing.T) {
 	})
 	l.p.panes[left].clearSelection()
 	l.shot("01-start")
+	l.checkHeader(left)
+	l.checkStashFrame()
 	if l.p.bars.connection.Color != colors.connected {
 		t.Error("the connection's dot is not the connected colour")
 	}
@@ -359,6 +367,9 @@ func TestLive(t *testing.T) {
 	if n := len(l.p.panes[left].view().Selection); n != len(l.p.panes[left].rows)-1 {
 		t.Errorf("Ctrl+A selected %d", n)
 	}
+	if l.p.panes[left].ui.list.IsSelected(0) || len(list.SelectedRows()) != len(l.p.panes[left].rows)-1 {
+		t.Errorf("Ctrl+A: the table's selection %v holds ..", list.SelectedRows())
+	}
 	l.shot("03-select-all")
 	l.click(l.rowAt(left, 1), platform.ButtonLeft, 0)
 	l.pump(600 * time.Millisecond) // past a double click
@@ -377,6 +388,14 @@ func TestLive(t *testing.T) {
 	l.click(l.rowAt(left, 0), platform.ButtonLeft, platform.ModCtrl)
 	if got := inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection); fmt.Sprint(got) != "[code docs empty photos]" || l.p.panes[left].view().Selection[".."] {
 		t.Errorf("after a Ctrl+click on .. the selection is %v", l.p.panes[left].view().Selection)
+	}
+	// nor by Insert or Shift from it (Selectable, goframework #72)
+	l.key(platform.KeyHome, 0, 0)
+	l.key(platform.KeyInsert, 0, 0)
+	l.key(platform.KeyHome, 0, 0)
+	l.key(platform.KeyDown, 0, platform.ModShift)
+	if list.IsSelected(0) || l.p.panes[left].view().Selection[".."] || fmt.Sprint(inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection)) != "[code]" {
+		t.Errorf("Insert and Shift+Down from ..: the table's selection %v, the view's %v", list.SelectedRows(), l.p.panes[left].view().Selection)
 	}
 	// the table's keys: the arrows move the cursor alone, Shift selects
 	// from where it was, Insert takes the cursor's row out and moves on
@@ -554,6 +573,34 @@ func TestLive(t *testing.T) {
 		t.Errorf("after a live change the cursor is on %q, the selection %v", l.cursor(left), l.p.panes[left].view().Selection)
 	}
 	l.p.panes[left].clearSelection()
+	// ... and the Shift anchor: code to empty selected with Shift, a
+	// folder made ahead of them, Shift+Down still extends from code
+	// (SetSelection, goframework #71)
+	l.pump(800 * time.Millisecond) // a new search, past type-to-search's pause
+	l.text("cod")
+	l.key(platform.KeyDown, 0, platform.ModShift)
+	l.key(platform.KeyDown, 0, platform.ModShift)
+	ahead := filepath.Join(home, "aaa-live-dir")
+	if err := os.Mkdir(ahead, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(ahead)
+	l.until("the new folder listed", func() bool { _, ok := l.p.panes[left].index["aaa-live-dir"]; return ok })
+	selected := func() string { return fmt.Sprint(inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection)) }
+	anchorKey := func() string {
+		if at := list.Anchor(); at >= 0 {
+			return l.p.panes[left].rows[at].Key
+		}
+		return ""
+	}
+	if l.cursor(left) != "empty" || selected() != "[code docs empty]" || anchorKey() != "code" || list.Selected != l.p.panes[left].index["empty"] {
+		t.Errorf("after a live change: the cursor %q, the selection %s, the anchor %q", l.cursor(left), selected(), anchorKey())
+	}
+	l.key(platform.KeyDown, 0, platform.ModShift)
+	if got := selected(); got != "[code docs empty link-to-docs]" {
+		t.Errorf("Shift+Down after a live change selected %s", got)
+	}
+	l.p.panes[left].clearSelection()
 
 	// Space counts what a folder holds
 	l.text("cod")
@@ -658,3 +705,242 @@ func TestLiveBig(t *testing.T) {
 	l.key(platform.KeyBackspace, 0, 0)
 	l.pump(300 * time.Millisecond)
 }
+
+// TestLiveNested: an archive inside an archive (outer.zip holding
+// in/inner.zip) opens from its row, goes up twice out to the outer one,
+// reads a file inside, and unpacks into the other pane's folder.
+func TestLiveNested(t *testing.T) {
+	l := startLive(t)
+	left, right := api.LeftPane, api.RightPane
+	folder, target := t.TempDir(), t.TempDir()
+	outerZip := filepath.ToSlash(filepath.Join(folder, "outer.zip"))
+	writeZip(t, outerZip, map[string][]byte{
+		"in/inner.zip": zipBytes(t, map[string][]byte{"docs/a.txt": []byte("inside inner"), "b.txt": []byte("b")}),
+		"top.txt":      []byte("top"),
+	})
+	home, err := l.a.API.Files.Home(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		// the panes back home before the folders go, for the next test
+		l.p.navigate(left, home)
+		l.p.navigate(right, home)
+		l.until("home", func() bool { return l.folder(left) == home.Path && l.folder(right) == home.Path })
+	})
+	l.p.activate(left)
+	l.p.navigate(left, api.Place{Path: filepath.ToSlash(folder)})
+	l.p.navigate(right, api.Place{Path: filepath.ToSlash(target)})
+	l.until("the temp folders", func() bool {
+		_, ok := l.p.panes[left].index["outer.zip"]
+		return ok && l.folder(right) == filepath.ToSlash(target)
+	})
+	openRow := func(name string) {
+		pane := l.p.panes[left]
+		l.p.open(left, pane.rows[pane.index[name]])
+	}
+	here := func() api.Place { place, _ := l.p.panes[left].folder(); return place }
+	// the outer one, its "in", the inner one
+	openRow("outer.zip")
+	l.until("the outer archive", func() bool { _, ok := l.p.panes[left].index["in"]; return here().Archive == outerZip && ok })
+	openRow("in")
+	l.until("in", func() bool { _, ok := l.p.panes[left].index["inner.zip"]; return here().Path == "in" && ok })
+	openRow("inner.zip")
+	inner := api.Place{Archive: "in/inner.zip", Outer: []string{outerZip}}
+	l.until("the inner archive", func() bool {
+		_, ok := l.p.panes[left].index["docs"]
+		return here().Equal(inner) && ok && l.p.panes[left].readOnly()
+	})
+	tab, _ := l.p.panes[left].folderTab()
+	if tab.Display != outerZip+"!/in/inner.zip!/" || tabTitle(tab) != "inner.zip!" {
+		t.Errorf("the inner archive's display %q, title %q", tab.Display, tabTitle(tab))
+	}
+	l.shot("30-nested")
+	// a file inside reads
+	openRow("docs")
+	l.until("docs inside", func() bool { _, ok := l.p.panes[left].index["a.txt"]; return ok })
+	file := l.p.panes[left].placeOf(l.p.panes[left].rows[l.p.panes[left].index["a.txt"]])
+	if !file.Equal(api.Place{Archive: "in/inner.zip", Outer: []string{outerZip}, Path: "docs/a.txt"}) {
+		t.Errorf("the file's place %+v", file)
+	}
+	reader, err := l.a.API.Files.Read(context.Background(), api.ReadRequest{Place: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := new(strings.Builder)
+	_, err = io.Copy(read, reader)
+	reader.Close()
+	if err != nil || read.String() != "inside inner" {
+		t.Errorf("read %q, %v", read.String(), err)
+	}
+	// the history names every archive
+	if got := archivePath(here()); got != outerZip+":/in/inner.zip:/docs" {
+		t.Errorf("archivePath %q", got)
+	}
+	// up: to the inner root, out to the outer's "in" (the cursor on
+	// inner.zip), up to the outer's root
+	l.key(platform.KeyBackspace, 0, 0)
+	l.until("the inner root", func() bool { return here().Equal(inner) && l.cursor(left) == "docs" })
+	l.key(platform.KeyBackspace, 0, 0)
+	l.until("out to in", func() bool {
+		return here().Equal(api.Place{Archive: outerZip, Path: "in"}) && l.cursor(left) == "inner.zip"
+	})
+	l.shot("31-nested-up")
+	// unpack the inner one from here: the pane is read-only, so into the
+	// other pane's folder
+	before := map[string]bool{}
+	for _, job := range l.a.Mirror.State().Jobs {
+		before[job.ID] = true
+	}
+	l.p.unpack(left, l.p.panes[left].cursorItem())
+	var unpacked api.Job
+	l.until("the unpack's end", func() bool {
+		for _, job := range l.a.Mirror.State().Jobs {
+			if !before[job.ID] && job.Kind == api.UnpackJob && (job.Phase == api.Done || job.Phase == api.Failed) {
+				unpacked = job
+				return true
+			}
+		}
+		return false
+	})
+	if !unpacked.Sources[0].Equal(inner) || unpacked.Target.Path != filepath.ToSlash(target) {
+		t.Errorf("unpacked %+v into %+v", unpacked.Sources, unpacked.Target)
+	}
+	if unpacked.Phase != api.Done {
+		t.Errorf("the unpack failed: %s %q", unpacked.Error, unpacked.Failures)
+	}
+	for name, want := range map[string]string{"inner/docs/a.txt": "inside inner", "inner/b.txt": "b"} {
+		if data, err := os.ReadFile(filepath.Join(target, name)); err != nil || string(data) != want {
+			t.Errorf("unpacked %s: %q, %v", name, data, err)
+		}
+	}
+	l.key(platform.KeyBackspace, 0, 0)
+	l.until("the outer root", func() bool {
+		return here().Equal(api.Place{Archive: outerZip}) && l.cursor(left) == "in"
+	})
+	l.key(platform.KeyBackspace, 0, 0)
+	l.until("out of the archives", func() bool {
+		return here().Equal(api.Place{Path: filepath.ToSlash(folder)}) && l.cursor(left) == "outer.zip"
+	})
+}
+
+func zipBytes(t *testing.T, files map[string][]byte) []byte {
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	for name, data := range files {
+		w, err := writer.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write(data)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func writeZip(t *testing.T, path string, files map[string][]byte) {
+	if err := os.WriteFile(path, zipBytes(t, files), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pixel is a frame's colour at a device point, 8-bit.
+func pixel(img *paint2d.Image, x, y int) [3]int {
+	r, g, b, _ := img.At(x, y).RGBA()
+	return [3]int{int(r >> 8), int(g >> 8), int(b >> 8)}
+}
+
+func near(a, b [3]int, d int) bool {
+	for i := range a {
+		if a[i]-b[i] > d || b[i]-a[i] > d {
+			return false
+		}
+	}
+	return true
+}
+
+func rgb(c paint2d.Color) [3]int {
+	return [3]int{int(c.R*255 + 0.5), int(c.G*255 + 0.5), int(c.B*255 + 0.5)}
+}
+
+// checkHeader: the list's header is commander's (HeaderPaint, goframework
+// #73): the tab bar's ground, a rule under it, the titles in the dim ink
+// with the sort mark right after the sorted one's title, nothing at the
+// end of its cell where the look puts its arrow.
+func (thisRef *live) checkHeader(pane string) {
+	t := thisRef.t
+	list := thisRef.p.panes[pane].ui.list
+	img := thisRef.window.Capture()
+	b := widget.DeviceBounds(list)
+	top, h := int(b.Min.Y), int(list.HeaderHeight())
+	name := columnIndex(thisRef.p.columns, "name")
+	if list.SortCol != name || !list.SortAsc {
+		t.Fatalf("not sorted by name: %d %v", list.SortCol, list.SortAsc)
+	}
+	// the name column's span, device pixels
+	x0 := b.Min.X
+	widths := list.ColumnWidths()
+	for i := 0; i < name; i++ {
+		x0 += widths[i]
+	}
+	x1 := x0 + widths[name]
+	ground := rgb(colors.tabBarBg)
+	if got := pixel(img, int(x1)-dp2(list, 24), top+2); !near(got, ground, 3) {
+		t.Errorf("the header's ground %v, want the tab bar's %v", got, ground)
+	}
+	if got := pixel(img, int(x1)-dp2(list, 24), top+h-1); !near(got, rgb(colors.borderSubtle), 3) {
+		t.Errorf("the header's rule %v, want %v", got, rgb(colors.borderSubtle))
+	}
+	inked := func(from, to int) int {
+		n := 0
+		for x := from; x < to; x++ {
+			for y := top + 2; y < top+h-2; y++ {
+				if !near(pixel(img, x, y), ground, 12) {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	// "NAME ▲" at 11 px is some 45 design pixels: ink there, none in the
+	// cell's last 60 (the look's arrow)
+	start := int(x0) + dp2(list, listGap)
+	if inked(start, start+dp2(list, 50)) < 20 || inked(int(x1)-dp2(list, 60), int(x1)) != 0 {
+		t.Errorf("the name's title: %d inked pixels at its start, %d at its end", inked(start, start+dp2(list, 50)), inked(int(x1)-dp2(list, 60), int(x1)))
+	}
+	// the mark right after the title: ink between 32 and 50 design pixels
+	if inked(start+dp2(list, 32), start+dp2(list, 50)) == 0 {
+		t.Error("no sort mark beside the name's title")
+	}
+}
+
+// checkStashFrame: the stash is a framed ChipBar (goframework #74): its
+// edge a dashed rule, ink and gaps along the top.
+func (thisRef *live) checkStashFrame() {
+	t := thisRef.t
+	bar := thisRef.p.stash.bar
+	if !bar.Framed {
+		t.Fatal("the stash is not framed")
+	}
+	img := thisRef.window.Capture()
+	b := widget.DeviceBounds(bar)
+	best := 0
+	for y := int(b.Min.Y); y < int(b.Min.Y)+4; y++ {
+		changes, last := 0, pixel(img, int(b.Min.X)+8, y)
+		for x := int(b.Min.X) + 8; x < int(b.Max.X)-8; x++ {
+			if p := pixel(img, x, y); !near(p, last, 20) {
+				changes++
+				last = p
+			}
+		}
+		best = max(best, changes)
+	}
+	// a 220 px frame dashed every few pixels changes ink tens of times
+	if best < 20 {
+		t.Errorf("the stash's top edge changes ink %d times: not dashed", best)
+	}
+}
+
+func dp2(c widget.Component, v float32) int { return int(dp(c, v) + 0.5) }

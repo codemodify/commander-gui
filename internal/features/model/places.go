@@ -1,15 +1,11 @@
 package model
 
 import (
+	"slices"
 	"strings"
 
 	api "github.com/codemodify/commander/commanderapi"
 )
-
-// Same tells whether two places are one.
-func Same(a, b api.Place) bool {
-	return a.Connection == b.Connection && a.Archive == b.Archive && a.Path == b.Path
-}
 
 // Child is the place of name inside folder.
 func Child(folder api.Place, name string) api.Place {
@@ -41,11 +37,19 @@ func Base(place api.Place) string {
 	return last
 }
 
-// Parent is the folder holding place, and false at a root.
+// Parent is the folder holding place, and false at a root; it mirrors the
+// daemon's workspace.Parent. An archive's root steps out to the folder
+// holding the archive file, which may be inside another archive.
 func Parent(place api.Place) (api.Place, bool) {
 	trimmed := strings.TrimRight(place.Path, "/")
 	if place.Archive != "" && (trimmed == "" || trimmed == ".") {
-		return api.Place{Connection: place.Connection, Path: dirname(place.Archive)}, true
+		file := place.ArchiveFile()
+		file.Path = strings.TrimRight(file.Path, "/")
+		if up, ok := Parent(file); ok {
+			return up, true
+		}
+		file.Path = ""
+		return file, true
 	}
 	if trimmed == "" || trimmed == "." || isVolume(trimmed) || isShareRoot(trimmed) {
 		return api.Place{}, false
@@ -55,7 +59,8 @@ func Parent(place api.Place) (api.Place, bool) {
 		if up == share {
 			up += "/"
 		}
-		return api.Place{Connection: place.Connection, Archive: place.Archive, Path: up}, true
+		place.Path = up
+		return place, true
 	}
 	up := dirname(trimmed)
 	if up == "." && !strings.HasPrefix(trimmed, "/") {
@@ -64,7 +69,8 @@ func Parent(place api.Place) (api.Place, bool) {
 	if isVolume(up) {
 		up += "/"
 	}
-	return api.Place{Connection: place.Connection, Archive: place.Archive, Path: up}, true
+	place.Path = up
+	return place, true
 }
 
 // OnDisk tells whether a place is on the daemon's own disk (not a
@@ -113,20 +119,26 @@ func DisplayOf(state *api.Snapshot, place api.Place) string {
 		tabs, connections = state.Tabs, state.Connections
 	}
 	for _, tab := range tabs {
-		if tab.Kind == api.FolderTab && tab.Display != "" && Same(tab.Place, place) {
+		if tab.Kind == api.FolderTab && tab.Display != "" && tab.Place.Equal(place) {
 			return tab.Display
 		}
 	}
 	if folder, ok := Parent(place); ok {
 		for _, tab := range tabs {
-			if tab.Kind == api.FolderTab && tab.Display != "" && Same(tab.Place, folder) {
+			if tab.Kind == api.FolderTab && tab.Display != "" && tab.Place.Equal(folder) {
 				return strings.TrimRight(tab.Display, "/") + "/" + Base(place)
 			}
 		}
 	}
 	path := place.Path
 	if place.Archive != "" {
-		path = strings.TrimRight(place.Archive+"/"+place.Path, "/")
+		// the daemon's way: "<archive>!/<path>", "<outer>!/<archive>!/<path>"
+		// inside another
+		archives := append(slices.Clone(place.Outer), place.Archive)
+		for index := 1; index < len(archives); index++ {
+			archives[index] = strings.Trim(archives[index], "/")
+		}
+		path = strings.Join(archives, "!/") + "!/" + strings.Trim(place.Path, "/")
 	}
 	if place.Connection != "" {
 		root := place.Connection

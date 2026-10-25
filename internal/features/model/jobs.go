@@ -112,7 +112,7 @@ func Describe(job api.Job, display func(api.Place) string) (what, where string) 
 		}
 		what = strings.Join(names, ", ")
 	}
-	if job.Kind != api.DeleteJob && job.Target != (api.Place{}) {
+	if job.Kind != api.DeleteJob && !job.Target.Equal(api.Place{}) {
 		where = display(job.Target)
 	}
 	return what, where

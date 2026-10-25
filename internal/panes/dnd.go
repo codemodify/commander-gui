@@ -110,7 +110,7 @@ func (thisRef *panesUI) dropInto(pane string, target api.Place, display string, 
 	// entries already in the folder stay
 	inPlace := true
 	for _, source := range sources {
-		if up, ok := parent(source); !ok || !samePlace(up, target) {
+		if up, ok := parent(source); !ok || !up.Equal(target) {
 			inPlace = false
 		}
 	}

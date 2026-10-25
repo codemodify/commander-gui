@@ -18,7 +18,7 @@ import (
 
 // bars are the header's and the footer's parts that follow the workspace.
 type bars struct {
-	header, footer, stash   *widgets.Box
+	header, footer          *widgets.Box
 	stashLabel              *widgets.Label
 	connection, jobs, syncs *widgets.StatusDot
 }
@@ -46,9 +46,8 @@ func (thisRef *panesUI) buildHeader() widget.Component {
 	}
 	actions := widgets.NewToolBar(items...)
 	actions.Floating = true
-	// the chips in a frame (the web's is dashed), as wide as the web's
-	thisRef.bars.stash = widgets.NewBox(widgets.BackgroundNone, thisRef.stash.bar).WithRules(style.EdgeTop | style.EdgeBottom | style.EdgeLeft | style.EdgeRight)
-	content := widgets.NewRow(thisRef.bars.stashLabel, widgets.NewWidthBox(220, thisRef.bars.stash), widgets.NewStretch(), actions).
+	// the chips in their dashed frame, as wide as the web's
+	content := widgets.NewRow(thisRef.bars.stashLabel, widgets.NewWidthBox(220, thisRef.stash.bar), widgets.NewStretch(), actions).
 		WithGap(8).WithPadding(10, 4, 10, 3).WithAlign(layout.AlignCenter)
 	thisRef.bars.header = widgets.NewBox(widgets.BackgroundNone, content).WithRules(style.EdgeBottom)
 	return thisRef.bars.header
@@ -102,7 +101,6 @@ func (thisRef *panesUI) renderBars() {
 		box.Color, box.RuleColor = colors.headerBg, colors.border
 	}
 	b.stashLabel.Color = colors.fgDim
-	b.stash.RuleColor = colors.borderSubtle
 	if a.Connected {
 		b.connection.Color, b.connection.Tip = colors.connected, "Connected"
 	} else {
@@ -151,6 +149,7 @@ type stash struct {
 func newStash(p *panesUI) *stash {
 	made := &stash{p: p, folders: map[string]bool{}}
 	made.bar = widgets.NewChipBar("drop files/folders here…")
+	made.bar.Framed = true
 	made.bar.SetAccessibleName("Stash")
 	made.bar.OnRemove = func(i int) {
 		if place, ok := made.bar.Chip(i).Data.(api.Place); ok {

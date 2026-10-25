@@ -31,6 +31,9 @@ import (
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/terminal"
 	disk "goframework.io/vfs-source-disk"
+
+	// ws:// addresses (goframework v0.0.5: each network its own import)
+	_ "goframework.io/app-spec/protocol/transport/websocket"
 )
 
 // Version is commander-gui's.

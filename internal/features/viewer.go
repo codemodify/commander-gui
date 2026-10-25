@@ -59,7 +59,7 @@ func (thisRef *features) initViewer() {
 // viewer; the file shown again closes it (the old UI's toggle).
 func (thisRef *viewer) openViewer(pane string, place api.Place) {
 	target := app.Other(pane)
-	if current := thisRef.shown[target]; current != nil && current.open && model.Same(current.place, place) {
+	if current := thisRef.shown[target]; current != nil && current.open && current.place.Equal(place) {
 		thisRef.close(target)
 		return
 	}
@@ -80,7 +80,7 @@ func (thisRef *viewer) closeViewer(pane string) bool {
 func (thisRef *viewer) cursorMoved(pane string, place *api.Place) {
 	target := app.Other(pane)
 	current := thisRef.shown[target]
-	if place == nil || current == nil || !current.open || model.Same(current.place, *place) {
+	if place == nil || current == nil || !current.open || current.place.Equal(*place) {
 		return
 	}
 	at, load := *place, current.load

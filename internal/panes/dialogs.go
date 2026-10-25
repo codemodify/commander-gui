@@ -226,10 +226,7 @@ func (thisRef *panesUI) properties(paneID string, items []*Item) {
 
 // describe is an entry's properties as the web's dialog writes them.
 func describe(name string, place api.Place, stat api.Entry, statErr error, inspection api.Inspection, size *api.Size, sizeErr error) string {
-	path := place.Path
-	if place.Archive != "" {
-		path = place.Archive + ":/" + place.Path
-	}
+	path := archivePath(place)
 	lines := []string{"Name:        " + name, "Path:        " + path}
 	if statErr != nil {
 		return strings.Join(append(lines, "Error:       "+statErr.Error()), "\n")

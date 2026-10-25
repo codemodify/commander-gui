@@ -352,10 +352,52 @@ func TestPlaces(t *testing.T) {
 	if child(api.Place{Path: "/"}, "etc").Path != "/etc" || child(api.Place{Path: "/home"}, "ana").Path != "/home/ana" || child(api.Place{Path: ""}, "srv").Path != "srv" {
 		t.Error("child")
 	}
-	if !onDisk(api.Place{Path: "/"}) || onDisk(archive) || !samePlace(api.Place{Path: "/a"}, api.Place{Path: "/a"}) {
-		t.Error("onDisk / samePlace")
+	if !onDisk(api.Place{Path: "/"}) || onDisk(archive) || !(api.Place{Path: "/a"}).Equal(api.Place{Path: "/a"}) {
+		t.Error("onDisk / Equal")
 	}
 	if label([]string{"a"}) != `"a"` || label([]string{"a", "b"}) != "2 items" {
 		t.Error("label")
+	}
+}
+
+// TestNestedPlaces: places inside an archive inside an archive go up as the
+// daemon's workspace.Parent (its TestParent's cases), keep their own keys,
+// and read with every archive.
+func TestNestedPlaces(t *testing.T) {
+	for _, c := range []struct{ place, want api.Place }{
+		{api.Place{Path: "x", Archive: "in/b.zip", Outer: []string{"/tmp/a.zip"}}, api.Place{Path: "", Archive: "in/b.zip", Outer: []string{"/tmp/a.zip"}}},
+		{api.Place{Path: "", Archive: "in/b.zip", Outer: []string{"/tmp/a.zip"}}, api.Place{Path: "in", Archive: "/tmp/a.zip"}},
+		{api.Place{Path: "", Archive: "b.zip", Outer: []string{"/tmp/a.zip"}}, api.Place{Path: "", Archive: "/tmp/a.zip"}},
+		{api.Place{Path: "", Archive: "c.zip", Outer: []string{"/tmp/a.zip", "b.zip"}}, api.Place{Path: "", Archive: "b.zip", Outer: []string{"/tmp/a.zip"}}},
+		{api.Place{Path: "", Archive: "/tmp/a.zip"}, api.Place{Path: "/tmp"}},
+		{api.Place{Connection: "c", Path: "", Archive: "a.zip"}, api.Place{Connection: "c", Path: ""}},
+	} {
+		if up, ok := parent(c.place); !ok || !up.Equal(c.want) {
+			t.Errorf("parent(%+v) = %+v %v, want %+v", c.place, up, ok, c.want)
+		}
+	}
+	outer := api.Place{Archive: "/tmp/a.zip"}
+	inner := (api.Place{Archive: "/tmp/a.zip", Path: "in/b.zip"}).ArchiveRoot()
+	if !inner.Equal(api.Place{Archive: "in/b.zip", Outer: []string{"/tmp/a.zip"}}) {
+		t.Errorf("ArchiveRoot inside an archive: %+v", inner)
+	}
+	deeper := child(inner, "c.zip").ArchiveRoot()
+	if !deeper.Equal(api.Place{Archive: "c.zip", Outer: []string{"/tmp/a.zip", "in/b.zip"}}) || len(inner.Outer) != 1 {
+		t.Errorf("ArchiveRoot two deep: %+v (inner %+v)", deeper, inner)
+	}
+	if placeKey(inner) == placeKey(api.Place{Archive: "in/b.zip"}) || placeKey(inner) == placeKey(outer) || placeKey(inner) != placeKey(api.Place{Archive: "in/b.zip", Outer: []string{"/tmp/a.zip"}}) {
+		t.Error("placeKey")
+	}
+	if inner.Equal(api.Place{Archive: "in/b.zip"}) || onDisk(inner) {
+		t.Error("Equal / onDisk")
+	}
+	if base(inner) != "b.zip" || base(child(inner, "docs")) != "docs" {
+		t.Errorf("base: %q", base(inner))
+	}
+	if got := archivePath(child(deeper, "x/y.txt")); got != "/tmp/a.zip:/in/b.zip:/c.zip:/x/y.txt" {
+		t.Errorf("archivePath: %q", got)
+	}
+	if got := archivePath(api.Place{Path: "/a"}); got != "/a" {
+		t.Errorf("archivePath on the disk: %q", got)
 	}
 }
