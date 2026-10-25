@@ -182,8 +182,14 @@ type Hooks struct {
 	ShowConnections func(pane string)
 	ShowSettings    func()
 	ShowHelp        func()
-	// Quit ends the program (Alt+X), as the tray's Quit does.
+	// Quit ends the program (F12, once asked), as the tray's Quit does.
 	Quit func()
+	// TerminalMenu opens the menu of the terminal a pane shows
+	// (Ctrl+Shift+F then X), as a right-click on it.
+	TerminalMenu func(pane string)
+	// TerminalKey tells the keys the panes take with the keyboard in a
+	// terminal (Ctrl+Shift+F, F12): its program does not get them.
+	TerminalKey func(e widget.KeyEvent) bool
 	// Sources are the source plugins' descriptions (Connections.Sources),
 	// loaded once a connection.
 	Sources func(ctx context.Context) ([]api.SourceDescription, error)
@@ -208,6 +214,9 @@ type App struct {
 
 	background sync.WaitGroup
 	ctx        context.Context
+	// swallow: a menu's pick waits for the character its key typed
+	// (PickLater).
+	swallow bool
 }
 
 // New returns the context; ctx ends when the renderer quits.

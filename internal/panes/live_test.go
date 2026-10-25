@@ -321,7 +321,7 @@ func TestLive(t *testing.T) {
 	had := marks()
 	l.p.bookmark(api.Place{Path: home + "/docs"}, "my docs")
 	l.until("the bookmark", func() bool { return marks() == had+1 })
-	if items := l.p.bookmarkItems(left); items[len(items)-1].Subtitle == "" || items[len(items)-1].Action == nil {
+	if items := l.p.bookmarkList(left); items[len(items)-1].Subtitle == "" || items[len(items)-1].Action == nil {
 		t.Errorf("the bookmark's row has no subtitle or no ×: %+v", items[len(items)-1])
 	}
 	tb := widget.DeviceBounds(l.p.panes[left].ui.tabs)

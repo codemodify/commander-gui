@@ -19,9 +19,10 @@ type paneWidgets struct {
 	pane    *paneView
 	section *widgets.Box
 	// the tab row
-	tabBand *widgets.Box
-	tabs    *widgets.BrowserTabs
-	syncing bool
+	tabBand  *widgets.Box
+	tabs     *widgets.BrowserTabs
+	tabTools *widgets.ToolBar
+	syncing  bool
 	// the path row
 	pathBand          *widgets.Box
 	path              *widgets.Label
@@ -74,6 +75,7 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	overflow.OnClick = func() { p.activate(id); p.allTabsMenu(id, below(tabTools, 0)) }
 	tabTools = widgets.NewToolBar(overflow, newTab, connections, bookmarks)
 	tabTools.Floating = true
+	thisRef.tabTools = tabTools
 	tabRow := widgets.NewRow(thisRef.tabs, tabTools).WithGap(2).WithPadding(4, 2, 4, 0)
 	tabRow.AddFlex(thisRef.tabs, 1)
 	thisRef.tabBand = strip(tabRow, 0)

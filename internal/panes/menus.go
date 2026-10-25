@@ -31,7 +31,7 @@ func disabled(made *widgets.MenuItem, off bool) *widgets.MenuItem {
 func separator() *widgets.MenuItem { return &widgets.MenuItem{Separator: true} }
 
 func (thisRef *panesUI) showMenu(at paint2d.Point, items ...*widgets.MenuItem) {
-	widgets.ShowContextMenu(thisRef.root, at, items...)
+	widgets.ShowContextMenu(thisRef.root, at, thisRef.a.PickLater(items)...)
 }
 
 // rowMenu is an entry's menu; it acts on the selection when the entry is
@@ -85,7 +85,7 @@ func (thisRef *panesUI) rowMenu(paneID string, row *Item, at paint2d.Point) {
 		menu = append(menu,
 			disabled(item("bookmarks", "bookmark", func() { thisRef.bookmark(place, row.Entry.Name) }), !(one && row.Folder)),
 			item("stash", "stash", func() { thisRef.stashItems(paneID, items) }),
-			item("form-edit", "note", func() { thisRef.note(paths()) }),
+			item("form-edit", "note", func() { thisRef.note(paths(), nil) }),
 			disabled(item("sync", "sync", func() {
 				if thisRef.a.Hooks.NewPairing != nil {
 					thisRef.a.Hooks.NewPairing(place, thereFolder)
@@ -148,12 +148,7 @@ func (thisRef *panesUI) tabMenu(paneID string, tab api.Tab, at paint2d.Point) {
 			bookmarked = true
 		}
 	}
-	var others []api.Command
-	for _, id := range pane.Tabs {
-		if found, ok := thisRef.a.Mirror.Tab(id); ok && id != tab.ID && !found.Pinned {
-			others = append(others, api.Command{CloseTab: id})
-		}
-	}
+	others := thisRef.otherTabs(paneID, tab.ID)
 	there := app.Other(paneID)
 	pinText := "pin"
 	if tab.Pinned {
@@ -189,9 +184,7 @@ func (thisRef *panesUI) tabMenu(paneID string, tab api.Tab, at paint2d.Point) {
 			item("tab-new", "tab there", func() { thisRef.newTab(there, &place) }),
 		}})
 	}
-	menu = append(menu, disabled(item(arrow, "move to other pane", func() {
-		thisRef.apply("Move tab", api.Command{MoveTab: &api.MoveTab{Tab: tab.ID, Pane: there, Index: -1}}, api.Command{ActivateTab: tab.ID})
-	}), len(pane.Tabs) <= 1))
+	menu = append(menu, disabled(item(arrow, "move to other pane", func() { thisRef.moveTabThere(paneID, tab) }), len(pane.Tabs) <= 1))
 	if isFolder && !bookmarked {
 		menu = append(menu, item("bookmarks", "bookmark", func() { thisRef.bookmark(tab.Place, tab.Title) }))
 	}
@@ -231,35 +224,20 @@ func (thisRef *panesUI) newTabMenu(paneID string, at paint2d.Point) {
 	)
 }
 
-// bookmarksMenu: add or remove the folder shown, and the bookmarks.
+// bookmarksMenu is the bookmarks button's: Ctrl+B's letter menu (add or
+// remove the folder shown, then the bookmarks).
 func (thisRef *panesUI) bookmarksMenu(paneID string, at paint2d.Point) {
-	thisRef.showMenu(at, thisRef.bookmarkItems(paneID)...)
+	thisRef.showLetters(letterMenuOf("Ctrl+B"), paneID, &at)
 }
 
-// bookmarkItems are the bookmarks menu's rows.
-func (thisRef *panesUI) bookmarkItems(paneID string) []*widgets.MenuItem {
-	pane := thisRef.panes[paneID]
-	folder, ok := pane.folder()
+// bookmarkList are the bookmarks menu's bookmarks: each its name, its
+// path under it, × removing it.
+func (thisRef *panesUI) bookmarkList(paneID string) []*widgets.MenuItem {
 	bookmarks := thisRef.state().Bookmarks
-	here := false
-	for _, bookmark := range bookmarks {
-		if ok && bookmark.Place.Equal(folder) {
-			here = true
-		}
-	}
-	title := ""
-	if tab, ok := pane.folderTab(); ok {
-		title = tab.Title
-	}
-	menu := []*widgets.MenuItem{
-		disabled(item("folder-new", "add", func() { thisRef.bookmark(folder, title) }), !ok || here),
-		disabled(item("trash", "remove", func() { thisRef.apply("Bookmark", api.Command{RemoveBookmark: &folder}) }), !ok || !here),
-		separator(),
-	}
+	var menu []*widgets.MenuItem
 	if len(bookmarks) == 0 {
 		menu = append(menu, disabled(item("", "(no bookmarks)", nil), true))
 	}
-	// each bookmark: its name, its path under it, × removing it
 	for _, bookmark := range bookmarks {
 		shown := bookmark.Display
 		if shown == "" {
@@ -313,37 +291,88 @@ func (thisRef *panesUI) historyMenu(paneID string, at paint2d.Point, forward boo
 
 // pathMenu is the path's: copy it, or type a folder to go to.
 func (thisRef *panesUI) pathMenu(paneID string, at paint2d.Point) {
-	pane := thisRef.panes[paneID]
-	folder, ok := pane.folder()
+	_, ok := thisRef.panes[paneID].folder()
 	thisRef.showMenu(at,
 		disabled(item("copy", "copy", func() { thisRef.copyText(thisRef.pathText(paneID, nil)) }), !ok),
-		item("folder", "CD into…", func() {
-			initial := ""
-			if ok && onDisk(folder) {
-				initial = folder.Path
-			}
-			thisRef.input("CD into folder", initial, "Go", func(typed string) {
-				var home api.Place
-				thisRef.a.Go(func(ctx context.Context) error {
-					var err error
-					home, err = thisRef.a.API.Files.Home(ctx)
-					return err
-				}, func(err error) {
-					if err != nil {
-						thisRef.failed("CD", err)
-						return
-					}
-					place := api.Place{Path: expandHome(typed, home.Path)}
-					// a path typed elsewhere than the disk stays on the
-					// folder's connection
-					if ok && folder.Connection != "" && !strings.HasPrefix(typed, "/") {
-						place.Connection = folder.Connection
-					}
-					thisRef.navigate(paneID, place)
-				})
-			})
-		}),
+		item("folder", "CD into…", func() { thisRef.cdInto(paneID) }),
 	)
+}
+
+// cdInto asks for a folder to go to (the path's menu, Ctrl+G then C).
+func (thisRef *panesUI) cdInto(paneID string) {
+	folder, ok := thisRef.panes[paneID].folder()
+	initial := ""
+	if ok && onDisk(folder) {
+		initial = folder.Path
+	}
+	thisRef.input("CD into folder", initial, "Go", func(typed string) {
+		var home api.Place
+		thisRef.a.Go(func(ctx context.Context) error {
+			var err error
+			home, err = thisRef.a.API.Files.Home(ctx)
+			return err
+		}, func(err error) {
+			if err != nil {
+				thisRef.failed("CD", err)
+				return
+			}
+			place := api.Place{Path: expandHome(typed, home.Path)}
+			// a path typed elsewhere than the disk stays on the folder's
+			// connection
+			if ok && folder.Connection != "" && !strings.HasPrefix(typed, "/") {
+				place.Connection = folder.Connection
+			}
+			thisRef.navigate(paneID, place)
+		})
+	})
+}
+
+// stashMenu is the stash's (Ctrl+Shift+F then M then V): each stashed
+// place's menu, as dragging its chip onto a pane does (copied or moved
+// into the pane's folder), shown, taken out; and clearing the stash.
+func (thisRef *panesUI) stashMenu(paneID string) {
+	pane := thisRef.panes[paneID]
+	target, ok := pane.folder()
+	writable := ok && !pane.readOnly()
+	into := pane.display()
+	stash := thisRef.state().Stash
+	menu := []*widgets.MenuItem{
+		disabled(item("trash", "clear the stash", func() { thisRef.apply("Stash", api.Command{ClearStash: true}) }), len(stash) == 0),
+		separator(),
+	}
+	if len(stash) == 0 {
+		menu = append(menu, disabled(item("", "(the stash is empty)", nil), true))
+	}
+	for _, place := range stash {
+		place := place
+		start := func(kind api.JobKind, queue bool) func() {
+			return func() {
+				thisRef.start(api.JobRequest{Kind: kind, Sources: []api.Place{place}, Target: target, Queue: queue}, nil)
+			}
+		}
+		icon := "file"
+		if thisRef.stash.folders[placeKey(place)] {
+			icon = "folder"
+		}
+		one := &widgets.MenuItem{Text: base(place), Subtitle: place.Path, Icon: toolIcon(icon), Submenu: []*widgets.MenuItem{
+			disabled(item("copy", "copy to "+into, start(api.CopyJob, false)), !writable),
+			disabled(item("cut", "move to "+into, start(api.MoveJob, false)), !writable),
+			disabled(item("copy", "queue a copy to "+into, start(api.CopyJob, true)), !writable),
+			disabled(item("cut", "queue a move to "+into, start(api.MoveJob, true)), !writable),
+			separator(),
+			item("folder", "show it", func() {
+				if up, has := parent(place); has {
+					if tab, found := pane.folderTab(); found {
+						pane.expect(tab.ID, up, base(place))
+						thisRef.navigate(paneID, up)
+					}
+				}
+			}),
+			item("close", "remove from the stash", func() { thisRef.apply("Stash", api.Command{RemoveStash: []api.Place{place}}) }),
+		}}
+		menu = append(menu, one)
+	}
+	thisRef.showMenu(thisRef.menuPoint(paneID), menu...)
 }
 
 // disksMenu lists the daemon's machine's volumes (Windows).

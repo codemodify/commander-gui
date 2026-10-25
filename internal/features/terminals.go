@@ -56,6 +56,7 @@ func (thisRef *features) initTerminals() {
 	hooks.FocusTerminal = t.focus
 	hooks.OpenTerminal = t.open
 	hooks.DropOnTerminal = t.dropOn
+	hooks.TerminalMenu = t.menuOf
 	thisRef.a.Mirror.Listen(func(changed *mirror.Changed) {
 		if changed.Whole || len(changed.Tabs) > 0 {
 			t.sync()
@@ -108,6 +109,12 @@ func (thisRef *terminals) create(tab api.Tab) *terminalEntry {
 	view.SetScrollback(scrollback)
 	view.SetAccessibleName("Terminal")
 	view.SetDropTypes(PathsType)
+	// the panes' keys from inside a terminal (Ctrl+Shift+F, F12) are not
+	// the program's
+	view.SetKeyFilter(func(e widget.KeyEvent) bool {
+		keep := f.a.Hooks.TerminalKey
+		return keep != nil && keep(e)
+	})
 	// a copy (Ctrl+Shift+C, the menu, a program's) goes to the workspace's
 	// clipboard and the desktop's; a paste (Ctrl+Shift+V, the menu) takes
 	// the workspace's text first, as the web renderer's
@@ -429,11 +436,24 @@ func (thisRef *terminals) menu(entry *terminalEntry, at paint2d.Point) {
 	copyItem.Disabled = entry.view.SelectedText() == ""
 	pasteItem := widgets.ItemIcon(icon("paste"), "paste", func() { entry.view.Run(terminal.CommandPaste) })
 	pasteItem.Disabled = entry.exited
-	widgets.ShowContextMenu(entry.view, at,
+	// from the keyboard too (Ctrl+Shift+F then X): its picks wait for
+	// their letters' characters (app.PickLater)
+	widgets.ShowContextMenu(entry.view, at, thisRef.features.a.PickLater([]*widgets.MenuItem{
 		copyItem,
 		pasteItem,
 		widgets.Sep(),
 		widgets.ItemIcon(icon("trash"), "clear scrollback", entry.view.ClearScrollback),
 		widgets.ItemIcon(icon("close"), "close terminal", func() { thisRef.close(entry) }),
-	)
+	})...)
+}
+
+// menuOf is TerminalMenu: the menu of the terminal a pane shows, at its
+// top left.
+func (thisRef *terminals) menuOf(pane string) {
+	entry := thisRef.shown(pane)
+	if entry == nil {
+		return
+	}
+	at := widget.DeviceOrigin(entry.view)
+	thisRef.menu(entry, paint2d.Pt(at.X+24, at.Y+24))
 }

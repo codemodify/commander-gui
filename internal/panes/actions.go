@@ -502,8 +502,9 @@ func (thisRef *panesUI) bookmark(place api.Place, name string) {
 	thisRef.apply("Bookmark", api.Command{AddBookmark: &api.Bookmark{Name: name, Place: place}})
 }
 
-// note adds a line to the workspace's notes.
-func (thisRef *panesUI) note(line string) {
+// note adds a line to the workspace's notes; done (may be nil) runs once
+// they are saved.
+func (thisRef *panesUI) note(line string, done func()) {
 	notes := thisRef.state().Notes
 	next := line
 	if notes != "" {
@@ -513,7 +514,15 @@ func (thisRef *panesUI) note(line string) {
 			next = notes + "\n" + line
 		}
 	}
-	thisRef.apply("Notes", api.Command{SetNotes: &next})
+	thisRef.a.Apply(func(err error) {
+		if err != nil {
+			thisRef.failed("Notes", err)
+			return
+		}
+		if done != nil {
+			done()
+		}
+	}, api.Command{SetNotes: &next})
 }
 
 // --- describing and launching --------------------------------------------------

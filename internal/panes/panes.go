@@ -86,6 +86,7 @@ func (thisRef *panesUI) setHooks() {
 		}
 		return nil
 	}
+	a.Hooks.TerminalKey = terminalKey
 	a.Hooks.FocusPane = func(pane string) {
 		found := thisRef.panes[pane]
 		if found == nil {
