@@ -42,6 +42,7 @@ type tray struct {
 func (thisRef *features) initTray() {
 	t := &tray{features: thisRef, icon: -1, pictures: map[int]*paint2d.Image{}}
 	thisRef.tray = t
+	thisRef.a.Hooks.Quit = t.quit
 	item, err := thisRef.a.UI.NewStatusItem(platform.StatusItemOptions{
 		ID:      "commander",
 		Title:   "commander",

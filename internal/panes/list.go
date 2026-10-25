@@ -18,17 +18,18 @@ import (
 // .row (RowPaint): folders in the
 // accent, alternating rows, the cursor outlined apart from the selection
 // (the hot colour), a link's target after its name. The table keeps the
-// cursor apart from the selection (SelectMarks: the arrows, the page keys,
-// type-ahead and a click move the cursor; Insert, Shift and Ctrl select),
-// paints only the rows in sight, scrolls, drags the rows out and takes the
-// context key; the ".." row is entered, never selected (Selectable). The
+// cursor apart from the selection (SelectMarks: a click moves the cursor,
+// Shift and Ctrl with it select), paints only the rows in sight, scrolls
+// and drags the rows out (its keys are not used: keys.go moves the
+// cursor and selects, as commander-web's keys.ts); the ".." row is entered, never selected (Selectable). The
 // pane's View stays what the cursor, the selection, the Shift anchor and
 // the scroll are, by key: the table reports to it (OnSelect,
 // OnSelectionChange, Anchor), and the pane gives the table its rows and
 // those three again after a change (sync, SetSelection).
 //
 // fileList wraps the table for what a file manager's pane needs beyond it:
-// Tab (switching the panes) taken before the window moves the focus, a
+// the keys left to the window's keymap (keys.go), Tab (switching the
+// panes) taken before the window moves the focus, a
 // drop anywhere on the list going into the folder (the table takes drops
 // on rows and between them), and the line under the rows (a folder that
 // could not be listed, a search that found nothing).
@@ -391,24 +392,23 @@ func (thisRef *fileList) MousePress(e widget.MouseEvent) bool {
 
 // TakesKey: Tab switches the panes, not the focus.
 func (thisRef *fileList) TakesKey(e widget.KeyEvent) bool {
-	return e.Key == platform.KeyTab && !e.Mods.Ctrl()
+	return e.Key == platform.KeyTab && e.Mods.Chord() == 0
 }
 
-// KeyPress: the table's keys, but Tab, and the ones with Alt or Ctrl that
-// are the window's (Alt+Up goes up a folder, Ctrl+C copies); Ctrl+Space
-// marks in place and Ctrl+A selects all, as the table does.
+// KeyPress: none of the table's keys (its page keys, Ctrl+Space, the
+// context key): every key goes up to the window's (keys.go), the one
+// keymap, and Tab, taken before the window moves the focus, goes there
+// from here.
 func (thisRef *fileList) KeyPress(e widget.KeyEvent) bool {
-	mods := e.Mods.Chord()
-	switch {
-	case e.Key == platform.KeyTab:
+	if e.Key == platform.KeyTab {
 		return thisRef.pane.p.key(e)
-	case mods&(platform.ModAlt|platform.ModSuper) != 0:
-		return false
-	case mods&platform.ModCtrl != 0 && e.Key != platform.KeySpace && e.Key != platform.KeyA:
-		return false
 	}
-	return thisRef.TableView.KeyPress(e)
+	return false
 }
+
+// TextInput: not the table's type-ahead; typing goes up to the window's
+// type-to-search (keys.go).
+func (thisRef *fileList) TextInput(rune) bool { return false }
 
 // cursorMoved: the table's cursor moved (a click, a key, type-ahead), and
 // with it, maybe, the Shift anchor.

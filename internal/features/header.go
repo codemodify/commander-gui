@@ -307,7 +307,7 @@ func (thisRef *help) show() {
 		for _, section := range model.Keymap {
 			form := widgets.NewForm()
 			for _, key := range section.Keys {
-				form.AddRow(key[0], widgets.NewLabel(key[1]))
+				form.AddRow(key[0], label(key[1]))
 			}
 			page.Add(widgets.NewPanel(section.Title, form))
 		}

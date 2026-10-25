@@ -1,6 +1,8 @@
 package panes
 
 import (
+	"unicode"
+
 	"github.com/codemodify/commander-gui/internal/app"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -10,14 +12,156 @@ import (
 
 // The window's keys (commander-web's keys.ts): the pane's keys, the
 // F-keys, the Ctrl combinations; the features' keys call their hooks.
-// Keys and typed text reach here on their way up from the focus (the
-// active pane's list takes Tab), and with the keyboard on nothing, as the
-// window gives them to its content. A text field keeps its keys; a
+// They are the help's (model.Keymap, commander-web's), no more and no
+// fewer, each named by its row there (keys_test.go holds the two
+// together), plus nothing of the table's own: the list hands every key
+// up here. Keys and typed text reach here on their way up from the focus
+// (the active pane's list takes Tab), and with the keyboard on nothing,
+// as the window gives them to its content. A text field keeps its keys; a
 // terminal keeps them while the active pane shows it (a dialog has the
-// keyboard while it is up: the window gives it the keys).
+// keyboard while it is up: the window gives it the keys, and a menu
+// Escape before anything here).
 
 // pageRows is how far Page Up and Page Down move the cursor.
 const pageRows = 10
+
+// chord is a key with its modifiers, as a binding is written.
+type chord struct {
+	key  platform.Key
+	mods platform.Modifiers
+}
+
+// paneKey is one of the panes' keys: help is its row's key in the help
+// (model.Keymap), terminal tells that it works while the active pane
+// shows a terminal too, run does it in pane id.
+type paneKey struct {
+	help     string
+	terminal bool
+	run      func(thisRef *panesUI, id string, pane *paneView)
+}
+
+// The help's names for the keys that are not one chord's.
+const (
+	helpArrows      = "Arrow Up / Down"
+	helpShiftArrows = "Shift+Arrow Up / Down"
+	helpPages       = "PageUp / PageDown"
+	helpShiftPages  = "Shift+PageUp / PageDown"
+	helpEnds        = "Home / End"
+	helpShiftEnds   = "Shift+Home / End"
+	helpDelete      = "F8 / Delete"
+	helpTyping      = "printable keys"
+)
+
+var (
+	ctrl      = platform.ModCtrl
+	ctrlShift = platform.ModCtrl | platform.ModShift
+	alt       = platform.ModAlt
+	shift     = platform.ModShift
+)
+
+// paneKeys are the panes' keys.
+var paneKeys = map[chord]paneKey{
+	{platform.KeyEscape, 0}: {"Esc", true, func(p *panesUI, id string, _ *paneView) { p.escape(id) }},
+	{platform.KeyTab, 0}:    {"Tab", true, func(p *panesUI, _ string, _ *paneView) { p.switchPane() }},
+
+	// the Ctrl and Alt combinations, in a pane showing a terminal too
+	{platform.KeyT, ctrl}: {"Ctrl+T", true, func(p *panesUI, id string, _ *paneView) { p.newTab(id, nil) }},
+	{platform.KeyW, ctrl}: {"Ctrl+W", true, func(p *panesUI, _ string, pane *paneView) {
+		if found, ok := pane.tab(); ok {
+			p.closeTab(found.ID)
+		}
+	}},
+	{platform.KeyT, ctrlShift}:        {"Ctrl+Shift+T", true, func(p *panesUI, id string, _ *paneView) { p.terminalTab(id, nil, false) }},
+	{platform.KeyA, ctrl}:             {"Ctrl+A", true, func(_ *panesUI, _ string, pane *paneView) { pane.selectAll() }},
+	{platform.KeyC, ctrl}:             {"Ctrl+C", true, func(p *panesUI, id string, pane *paneView) { p.clipboard(id, false, pane.targets()) }},
+	{platform.KeyX, ctrl}:             {"Ctrl+X", true, func(p *panesUI, id string, pane *paneView) { p.clipboard(id, true, pane.targets()) }},
+	{platform.KeyV, ctrl}:             {"Ctrl+V", true, func(p *panesUI, id string, _ *paneView) { p.paste(id) }},
+	{platform.KeyQ, ctrl}:             {"Ctrl+Q", true, func(p *panesUI, id string, _ *paneView) { p.view(id) }},
+	{platform.KeyF, ctrl}:             {"Ctrl+F", true, func(_ *panesUI, _ string, pane *paneView) { pane.ui.toggleFilter() }},
+	{platform.KeyR, ctrl}:             {"Ctrl+R", true, func(_ *panesUI, _ string, pane *paneView) { pane.refresh() }},
+	{platform.KeyLeft, ctrl}:          {"Ctrl+Left", true, func(p *panesUI, id string, _ *paneView) { p.openIn(id, api.LeftPane) }},
+	{platform.KeyRight, ctrl}:         {"Ctrl+Right", true, func(p *panesUI, id string, _ *paneView) { p.openIn(id, api.RightPane) }},
+	{platform.KeyLeft, alt}:           {"Alt+Left", true, func(p *panesUI, id string, _ *paneView) { p.back(id) }},
+	{platform.KeyRight, alt}:          {"Alt+Right", true, func(p *panesUI, id string, _ *paneView) { p.forward(id) }},
+	{platform.KeyUp, alt}:             {"Alt+Up", true, func(p *panesUI, id string, _ *paneView) { p.up(id) }},
+	{platform.KeyReturn, alt | shift}: {"Alt+Shift+Enter", true, func(_ *panesUI, _ string, pane *paneView) { pane.computeAll() }},
+	{platform.KeyX, alt}:              {"Alt+X", true, func(p *panesUI, _ string, _ *paneView) { p.quit() }},
+
+	// a pane showing files
+	{platform.KeyReturn, 0}:    {"Enter", false, func(p *panesUI, id string, pane *paneView) { p.open(id, pane.cursorItem()) }},
+	{platform.KeyBackspace, 0}: {"Backspace", false, func(p *panesUI, id string, _ *paneView) { p.up(id) }},
+	{platform.KeySpace, 0}: {"Space", false, func(p *panesUI, _ string, pane *paneView) {
+		if item := pane.cursorItem(); item != nil && item.Folder {
+			pane.computeSize(p.a.Context(), item, nil)
+		}
+	}},
+	{platform.KeyInsert, 0}: {"Insert", false, func(_ *panesUI, _ string, pane *paneView) {
+		// Total Commander's: select the row and go on
+		view := pane.view()
+		if item := pane.cursorItem(); view != nil && item != nil && !item.Parent {
+			toggle(view.Selection, item.Key)
+		}
+		pane.moveCursor(1, false)
+	}},
+	{platform.KeyDown, 0}:         {helpArrows, false, func(_ *panesUI, _ string, pane *paneView) { pane.moveCursor(1, false) }},
+	{platform.KeyUp, 0}:           {helpArrows, false, func(_ *panesUI, _ string, pane *paneView) { pane.moveCursor(-1, false) }},
+	{platform.KeyPageDown, 0}:     {helpPages, false, func(_ *panesUI, _ string, pane *paneView) { pane.moveCursor(pageRows, false) }},
+	{platform.KeyPageUp, 0}:       {helpPages, false, func(_ *panesUI, _ string, pane *paneView) { pane.moveCursor(-pageRows, false) }},
+	{platform.KeyHome, 0}:         {helpEnds, false, func(_ *panesUI, _ string, pane *paneView) { pane.cursorTo(0, false) }},
+	{platform.KeyEnd, 0}:          {helpEnds, false, func(_ *panesUI, _ string, pane *paneView) { pane.cursorTo(len(pane.rows)-1, false) }},
+	{platform.KeyDown, shift}:     {helpShiftArrows, false, func(_ *panesUI, _ string, pane *paneView) { pane.moveCursor(1, true) }},
+	{platform.KeyUp, shift}:       {helpShiftArrows, false, func(_ *panesUI, _ string, pane *paneView) { pane.moveCursor(-1, true) }},
+	{platform.KeyPageDown, shift}: {helpShiftPages, false, func(_ *panesUI, _ string, pane *paneView) { pane.moveCursor(pageRows, true) }},
+	{platform.KeyPageUp, shift}:   {helpShiftPages, false, func(_ *panesUI, _ string, pane *paneView) { pane.moveCursor(-pageRows, true) }},
+	{platform.KeyHome, shift}:     {helpShiftEnds, false, func(_ *panesUI, _ string, pane *paneView) { pane.cursorTo(0, true) }},
+	{platform.KeyEnd, shift}:      {helpShiftEnds, false, func(_ *panesUI, _ string, pane *paneView) { pane.cursorTo(len(pane.rows)-1, true) }},
+	{platform.KeyF1, 0}:           {"F1", false, func(p *panesUI, id string, _ *paneView) { p.properties(id, nil) }},
+	{platform.KeyF2, 0}:           {"F2", false, func(p *panesUI, id string, _ *paneView) { p.rename(id, nil) }},
+	{platform.KeyF3, 0}:           {"F3", false, func(p *panesUI, id string, _ *paneView) { p.view(id) }},
+	{platform.KeyF4, 0}:           {"F4", false, func(p *panesUI, id string, _ *paneView) { p.edit(id) }},
+	{platform.KeyF5, 0}:           {"F5", false, func(p *panesUI, id string, _ *paneView) { p.transfer(id, api.CopyJob) }},
+	{platform.KeyF6, 0}:           {"F6", false, func(p *panesUI, id string, _ *paneView) { p.transfer(id, api.MoveJob) }},
+	{platform.KeyF7, 0}:           {"F7", false, func(p *panesUI, id string, _ *paneView) { p.make(id, true) }},
+	{platform.KeyF8, 0}:           {helpDelete, false, func(p *panesUI, id string, pane *paneView) { p.remove(id, pane.targets(), false) }},
+	{platform.KeyDelete, 0}:       {helpDelete, false, func(p *panesUI, id string, pane *paneView) { p.remove(id, pane.targets(), false) }},
+	{platform.KeyF9, 0}: {"F9", false, func(p *panesUI, _ string, _ *paneView) {
+		if p.a.Hooks.ShowJobs != nil {
+			p.a.Hooks.ShowJobs()
+		}
+	}},
+	{platform.KeyF10, 0}: {"F10", false, func(p *panesUI, _ string, _ *paneView) {
+		if p.a.Hooks.ShowPairings != nil {
+			p.a.Hooks.ShowPairings()
+		}
+	}},
+}
+
+// chordOf is the chord e is: a letter by the character the key stands
+// for, which a backend may give for a key with no Key of its own.
+func chordOf(e widget.KeyEvent) chord {
+	key := e.Key
+	if r := unicode.ToLower(e.Rune); r >= 'a' && r <= 'z' {
+		key = platform.KeyA + platform.Key(r-'a')
+	}
+	return chord{key, e.Mods.Chord()}
+}
+
+// bindingOf is the panes' key e is, if it is one: terminal tells the
+// active pane shows a terminal, which leaves only the keys every pane has.
+func bindingOf(e widget.KeyEvent, terminal bool) (paneKey, bool) {
+	found, ok := paneKeys[chordOf(e)]
+	if !ok || terminal && !found.terminal {
+		return paneKey{}, false
+	}
+	return found, true
+}
+
+// typedBinding tells whether a character typed is one the panes take:
+// type-to-search in a pane showing a folder (Space aside, which sizes a
+// folder), the help's "printable keys".
+func typedBinding(r rune, kind api.TabKind) bool {
+	return kind == api.FolderTab && r > ' '
+}
 
 // keyOwner tells whether the keys are a text field's or a terminal's.
 func (thisRef *panesUI) keyOwner() (field, terminal bool) {
@@ -41,7 +185,7 @@ func (thisRef *panesUI) keyOwner() (field, terminal bool) {
 func (thisRef *panesUI) key(e widget.KeyEvent) bool {
 	field, terminal := thisRef.keyOwner()
 	if field {
-		return false
+		return thisRef.filterKey(e)
 	}
 	id := thisRef.activePane()
 	pane := thisRef.panes[id]
@@ -55,194 +199,64 @@ func (thisRef *panesUI) key(e widget.KeyEvent) bool {
 		}
 		pane.ui.list.RequestFocus()
 	}
-	mods := e.Mods.Chord()
-	ctrl := mods == platform.ModCtrl
-	ctrlShift := mods == platform.ModCtrl|platform.ModShift
-	alt := mods == platform.ModAlt
-	plain := mods&(platform.ModCtrl|platform.ModAlt|platform.ModSuper) == 0
-	hooks := &thisRef.a.Hooks
-
-	if e.Key == platform.KeyEscape {
-		if thisRef.panes[api.LeftPane].cancelOverlay() || thisRef.panes[api.RightPane].cancelOverlay() {
-			return true
-		}
-		if hooks.CloseViewer != nil && (hooks.CloseViewer(app.Other(id)) || hooks.CloseViewer(id)) {
-			return true
-		}
+	if found, ok := bindingOf(e, showsTerminal); ok {
+		found.run(thisRef, id, pane)
 		return true
 	}
-	letter := e.Rune
-	switch {
-	case ctrl && letter == 't':
-		thisRef.newTab(id, nil)
-		return true
-	case ctrl && letter == 'w':
-		if found, ok := pane.tab(); ok {
-			thisRef.closeTab(found.ID)
-		}
-		return true
-	case ctrlShift && letter == 't':
-		thisRef.terminalTab(id, nil, false)
-		return true
-	case ctrl && letter == 'a':
-		pane.selectAll()
-		return true
-	case ctrl && letter == 'c':
-		thisRef.clipboard(id, false, pane.targets())
-		return true
-	case ctrl && letter == 'x':
-		thisRef.clipboard(id, true, pane.targets())
-		return true
-	case ctrl && letter == 'v':
-		thisRef.paste(id)
-		return true
-	case ctrl && letter == 'q':
-		thisRef.view(id)
-		return true
-	case ctrl && letter == 'f':
-		pane.ui.toggleFilter()
-		return true
-	case ctrl && letter == 'r':
-		pane.refresh()
-		return true
-	case ctrl && (e.Key == platform.KeyLeft || e.Key == platform.KeyRight):
-		into := api.LeftPane
-		if e.Key == platform.KeyRight {
-			into = api.RightPane
-		}
-		thisRef.openIn(id, into)
-		return true
-	case alt && e.Key == platform.KeyLeft:
-		thisRef.back(id)
-		return true
-	case alt && e.Key == platform.KeyRight:
-		thisRef.forward(id)
-		return true
-	case alt && e.Key == platform.KeyUp:
-		thisRef.up(id)
-		return true
-	case mods == platform.ModAlt|platform.ModShift && e.Key == platform.KeyReturn:
-		pane.computeAll()
-		return true
+	if showsTerminal && e.Mods.Chord()&(platform.ModCtrl|platform.ModAlt|platform.ModSuper) == 0 && e.Rune >= ' ' &&
+		thisRef.a.Hooks.FocusTerminal != nil {
+		// a pane showing a terminal: typing goes to it (the character
+		// follows the key to what has the keyboard then)
+		thisRef.a.Hooks.FocusTerminal(id)
 	}
-
-	if showsTerminal {
-		// a pane showing a terminal: typing goes to it
-		switch {
-		case plain && e.Key == platform.KeyTab:
-			thisRef.switchPane()
-			return true
-		case plain && e.Rune != 0 && hooks.FocusTerminal != nil:
-			hooks.FocusTerminal(id)
-			return false
-		}
-		return false
-	}
-
-	shift := plain && mods&platform.ModShift != 0
-	switch e.Key {
-	case platform.KeyTab:
-		if plain {
-			thisRef.switchPane()
-		}
-		return true
-	case platform.KeyReturn:
-		if plain && !shift {
-			thisRef.open(id, pane.cursorItem())
-		}
-		return true
-	case platform.KeyBackspace:
-		if plain {
-			thisRef.up(id)
-		}
-		return true
-	case platform.KeySpace:
-		if item := pane.cursorItem(); item != nil && item.Folder {
-			pane.computeSize(thisRef.a.Context(), item, nil)
-		}
-		return true
-	case platform.KeyInsert:
-		// Total Commander's: select the row and go on
-		view := pane.view()
-		if item := pane.cursorItem(); view != nil && item != nil && !item.Parent {
-			toggle(view.Selection, item.Key)
-		}
-		pane.moveCursor(1, false)
-		return true
-	case platform.KeyDown:
-		pane.moveCursor(1, shift)
-		return true
-	case platform.KeyUp:
-		pane.moveCursor(-1, shift)
-		return true
-	case platform.KeyPageDown:
-		pane.moveCursor(pageRows, shift)
-		return true
-	case platform.KeyPageUp:
-		pane.moveCursor(-pageRows, shift)
-		return true
-	case platform.KeyHome:
-		pane.cursorTo(0, shift)
-		return true
-	case platform.KeyEnd:
-		pane.cursorTo(len(pane.rows)-1, shift)
-		return true
-	case platform.KeyDelete:
-		thisRef.remove(id, pane.targets(), false)
-		return true
-	}
-	return thisRef.functionKey(e, id)
+	return false
 }
 
-// functionKey runs F1 to F10.
-func (thisRef *panesUI) functionKey(e widget.KeyEvent, id string) bool {
-	hooks := &thisRef.a.Hooks
-	pane := thisRef.panes[id]
-	tab, _ := pane.tab()
-	files := tab.Kind != api.TerminalTab
-	switch e.Key {
-	case platform.KeyF1:
-		if files {
-			thisRef.properties(id, nil)
-		}
-	case platform.KeyF2:
-		if files {
-			thisRef.rename(id, nil)
-		}
-	case platform.KeyF3:
-		thisRef.view(id)
-	case platform.KeyF4:
-		thisRef.edit(id)
-	case platform.KeyF5:
-		thisRef.transfer(id, api.CopyJob)
-	case platform.KeyF6:
-		thisRef.transfer(id, api.MoveJob)
-	case platform.KeyF7:
-		thisRef.make(id, true)
-	case platform.KeyF8:
-		thisRef.remove(id, pane.targets(), false)
-	case platform.KeyF9:
-		if hooks.ShowJobs != nil {
-			hooks.ShowJobs()
-		}
-	case platform.KeyF10:
-		if hooks.ShowPairings != nil {
-			hooks.ShowPairings()
-		}
-	default:
+// filterKey is a key a text field left: the filter's Down gives the
+// keyboard back to its list, as its Enter and Escape do (commander-web's
+// chrome.ts).
+func (thisRef *panesUI) filterKey(e widget.KeyEvent) bool {
+	if e.Key != platform.KeyDown || e.Mods.Chord() != 0 {
 		return false
 	}
-	return true
+	focus := thisRef.a.Window.Focus()
+	for _, pane := range thisRef.panes {
+		if focus == widget.Component(pane.ui.filter) {
+			pane.ui.list.RequestFocus()
+			return true
+		}
+	}
+	return false
 }
 
-// typed is a character typed in the active pane: type-to-search (Space
-// aside, which sizes a folder).
+// escape is Escape: the pane's overlay (a search, a bulk compute) goes,
+// else the quick viewer; a menu went before (the window's).
+func (thisRef *panesUI) escape(id string) {
+	if thisRef.panes[api.LeftPane].cancelOverlay() || thisRef.panes[api.RightPane].cancelOverlay() {
+		return
+	}
+	if closeViewer := thisRef.a.Hooks.CloseViewer; closeViewer != nil && !closeViewer(app.Other(id)) {
+		closeViewer(id)
+	}
+}
+
+// quit is Alt+X: the program ends as the tray's Quit ends it.
+func (thisRef *panesUI) quit() {
+	if thisRef.a.Hooks.Quit != nil {
+		thisRef.a.Hooks.Quit()
+		return
+	}
+	thisRef.a.UI.Quit()
+}
+
+// typed is a character typed in the active pane: type-to-search.
 func (thisRef *panesUI) typed(r rune) bool {
 	if field, terminal := thisRef.keyOwner(); field || terminal {
 		return false
 	}
 	pane := thisRef.panes[thisRef.activePane()]
-	if tab, ok := pane.tab(); !ok || tab.Kind != api.FolderTab || r == ' ' || r < 32 {
+	tab, ok := pane.tab()
+	if !ok || !typedBinding(r, tab.Kind) {
 		return false
 	}
 	pane.typeSearch(string(r))

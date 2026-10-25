@@ -182,6 +182,8 @@ type Hooks struct {
 	ShowConnections func(pane string)
 	ShowSettings    func()
 	ShowHelp        func()
+	// Quit ends the program (Alt+X), as the tray's Quit does.
+	Quit func()
 	// Sources are the source plugins' descriptions (Connections.Sources),
 	// loaded once a connection.
 	Sources func(ctx context.Context) ([]api.SourceDescription, error)

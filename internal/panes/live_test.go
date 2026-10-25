@@ -64,7 +64,11 @@ type live struct {
 	shots  string
 }
 
-func startLive(t *testing.T) *live {
+func startLive(t *testing.T) *live { return startLiveWith(t, nil) }
+
+// startLiveWith is startLive, before running ahead of the panes' Init (the
+// features' Init, as main does).
+func startLiveWith(t *testing.T, before func(a *app.App)) *live {
 	address, shots := os.Getenv("COMMANDER_DAEMON"), os.Getenv("COMMANDER_SHOTS")
 	if address == "" || shots == "" {
 		t.Skip("COMMANDER_DAEMON and COMMANDER_SHOTS name a live daemon and a folder for the frames")
@@ -87,6 +91,9 @@ func startLive(t *testing.T) *live {
 		t.Fatal(err)
 	}
 	a.Window = window
+	if before != nil {
+		before(a)
+	}
 	Init(a)
 	var p *panesUI
 	widget.Walk(window.Content(), func(c widget.Component) {
@@ -396,8 +403,10 @@ func TestLive(t *testing.T) {
 	if list.IsSelected(0) || l.p.panes[left].view().Selection[".."] || fmt.Sprint(inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection)) != "[code]" {
 		t.Errorf("Insert and Shift+Down from ..: the table's selection %v, the view's %v", list.SelectedRows(), l.p.panes[left].view().Selection)
 	}
-	// the table's keys: the arrows move the cursor alone, Shift selects
-	// from where it was, Insert takes the cursor's row out and moves on
+	// the keys (keys.go, commander-web's): the arrows move the cursor
+	// alone, Shift selects from the anchor (the row last clicked) to the
+	// cursor, Insert takes the cursor's row out and moves on; the table
+	// shows the view's selection
 	l.pump(600 * time.Millisecond)
 	l.click(l.rowAt(left, 1), platform.ButtonLeft, 0)
 	l.key(platform.KeyDown, 0, 0)
@@ -406,11 +415,11 @@ func TestLive(t *testing.T) {
 		t.Errorf("Down twice: the cursor on %q, the selection %v", l.cursor(left), l.p.panes[left].view().Selection)
 	}
 	l.key(platform.KeyDown, 0, platform.ModShift)
-	if got := inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection); fmt.Sprint(got) != "[empty link-to-docs]" {
-		t.Errorf("Shift+Down selected %v", got)
+	if got := inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection); fmt.Sprint(got) != "[code docs empty link-to-docs]" || len(list.SelectedRows()) != 4 {
+		t.Errorf("Shift+Down selected %v, the table %v", got, list.SelectedRows())
 	}
 	l.key(platform.KeyInsert, 0, 0)
-	if got := inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection); fmt.Sprint(got) != "[empty]" || l.cursor(left) != "photos" {
+	if got := inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection); fmt.Sprint(got) != "[code docs empty]" || l.cursor(left) != "photos" {
 		t.Errorf("Insert: the selection %v, the cursor on %q", got, l.cursor(left))
 	}
 
