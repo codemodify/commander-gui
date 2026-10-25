@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -706,9 +705,9 @@ func TestLiveBig(t *testing.T) {
 	l.pump(300 * time.Millisecond)
 }
 
-// TestLiveNested: an archive inside an archive (outer.zip holding
-// in/inner.zip) opens from its row, goes up twice out to the outer one,
-// reads a file inside, and unpacks into the other pane's folder.
+// TestLiveNested: one archive level for now. Inside outer.zip, Enter on
+// in/inner.zip does nothing (no folder, no viewer); a file beside it still
+// opens in the viewer; up goes out to the disk.
 func TestLiveNested(t *testing.T) {
 	l := startLive(t)
 	left, right := api.LeftPane, api.RightPane
@@ -716,6 +715,7 @@ func TestLiveNested(t *testing.T) {
 	outerZip := filepath.ToSlash(filepath.Join(folder, "outer.zip"))
 	writeZip(t, outerZip, map[string][]byte{
 		"in/inner.zip": zipBytes(t, map[string][]byte{"docs/a.txt": []byte("inside inner"), "b.txt": []byte("b")}),
+		"in/note.txt":  []byte("a note"),
 		"top.txt":      []byte("top"),
 	})
 	home, err := l.a.API.Files.Home(context.Background())
@@ -745,81 +745,29 @@ func TestLiveNested(t *testing.T) {
 	l.until("the outer archive", func() bool { _, ok := l.p.panes[left].index["in"]; return here().Archive == outerZip && ok })
 	openRow("in")
 	l.until("in", func() bool { _, ok := l.p.panes[left].index["inner.zip"]; return here().Path == "in" && ok })
+	var viewed []api.Place
+	hook := l.a.Hooks.OpenViewer
+	l.a.Hooks.OpenViewer = func(pane string, place api.Place) { viewed = append(viewed, place) }
+	t.Cleanup(func() { l.a.Hooks.OpenViewer = hook })
 	openRow("inner.zip")
-	inner := api.Place{Archive: "in/inner.zip", Outer: []string{outerZip}}
-	l.until("the inner archive", func() bool {
-		_, ok := l.p.panes[left].index["docs"]
-		return here().Equal(inner) && ok && l.p.panes[left].readOnly()
-	})
-	tab, _ := l.p.panes[left].folderTab()
-	if tab.Display != outerZip+"!/in/inner.zip!/" || tabTitle(tab) != "inner.zip!" {
-		t.Errorf("the inner archive's display %q, title %q", tab.Display, tabTitle(tab))
+	l.pump(500 * time.Millisecond)
+	if in := (api.Place{Archive: outerZip, Path: "in"}); !here().Equal(in) || len(viewed) > 0 {
+		t.Errorf("Enter on the inner archive: at %+v, viewed %+v", here(), viewed)
 	}
 	l.shot("30-nested")
-	// a file inside reads
-	openRow("docs")
-	l.until("docs inside", func() bool { _, ok := l.p.panes[left].index["a.txt"]; return ok })
-	file := l.p.panes[left].placeOf(l.p.panes[left].rows[l.p.panes[left].index["a.txt"]])
-	if !file.Equal(api.Place{Archive: "in/inner.zip", Outer: []string{outerZip}, Path: "docs/a.txt"}) {
-		t.Errorf("the file's place %+v", file)
+	// a file beside it opens in the viewer
+	openRow("note.txt")
+	l.until("the viewer", func() bool { return len(viewed) == 1 })
+	if !viewed[0].Equal(api.Place{Archive: outerZip, Path: "in/note.txt"}) {
+		t.Errorf("viewed %+v", viewed[0])
 	}
-	reader, err := l.a.API.Files.Read(context.Background(), api.ReadRequest{Place: file})
-	if err != nil {
-		t.Fatal(err)
-	}
-	read := new(strings.Builder)
-	_, err = io.Copy(read, reader)
-	reader.Close()
-	if err != nil || read.String() != "inside inner" {
-		t.Errorf("read %q, %v", read.String(), err)
-	}
-	// the history names every archive
-	if got := archivePath(here()); got != outerZip+":/in/inner.zip:/docs" {
-		t.Errorf("archivePath %q", got)
-	}
-	// up: to the inner root, out to the outer's "in" (the cursor on
-	// inner.zip), up to the outer's root
-	l.key(platform.KeyBackspace, 0, 0)
-	l.until("the inner root", func() bool { return here().Equal(inner) && l.cursor(left) == "docs" })
-	l.key(platform.KeyBackspace, 0, 0)
-	l.until("out to in", func() bool {
-		return here().Equal(api.Place{Archive: outerZip, Path: "in"}) && l.cursor(left) == "inner.zip"
-	})
-	l.shot("31-nested-up")
-	// unpack the inner one from here: the pane is read-only, so into the
-	// other pane's folder
-	before := map[string]bool{}
-	for _, job := range l.a.Mirror.State().Jobs {
-		before[job.ID] = true
-	}
-	l.p.unpack(left, l.p.panes[left].cursorItem())
-	var unpacked api.Job
-	l.until("the unpack's end", func() bool {
-		for _, job := range l.a.Mirror.State().Jobs {
-			if !before[job.ID] && job.Kind == api.UnpackJob && (job.Phase == api.Done || job.Phase == api.Failed) {
-				unpacked = job
-				return true
-			}
-		}
-		return false
-	})
-	if !unpacked.Sources[0].Equal(inner) || unpacked.Target.Path != filepath.ToSlash(target) {
-		t.Errorf("unpacked %+v into %+v", unpacked.Sources, unpacked.Target)
-	}
-	if unpacked.Phase != api.Done {
-		t.Errorf("the unpack failed: %s %q", unpacked.Error, unpacked.Failures)
-	}
-	for name, want := range map[string]string{"inner/docs/a.txt": "inside inner", "inner/b.txt": "b"} {
-		if data, err := os.ReadFile(filepath.Join(target, name)); err != nil || string(data) != want {
-			t.Errorf("unpacked %s: %q, %v", name, data, err)
-		}
-	}
+	// up to the outer root, then out of it
 	l.key(platform.KeyBackspace, 0, 0)
 	l.until("the outer root", func() bool {
 		return here().Equal(api.Place{Archive: outerZip}) && l.cursor(left) == "in"
 	})
 	l.key(platform.KeyBackspace, 0, 0)
-	l.until("out of the archives", func() bool {
+	l.until("out of the archive", func() bool {
 		return here().Equal(api.Place{Path: filepath.ToSlash(folder)}) && l.cursor(left) == "outer.zip"
 	})
 }
