@@ -77,8 +77,8 @@ func startLiveWith(t *testing.T, before func(a *app.App)) *live {
 	t.Cleanup(quit)
 	application := ui.New(ui.Options{Headless: true})
 	if pack := os.Getenv("COMMANDER_LOOK"); pack != "" {
-		// the look the features give the window (vscode-night for the
-		// dark theme), for frames that are the application's
+		// the look the features give the window (the workspace's desktop
+		// theme; vscode-night by default), the panes following it
 		application.SetTheme(style.ThemeOverride{Pack: pack})
 	}
 	caller := &liveCaller{}

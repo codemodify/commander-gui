@@ -9,6 +9,7 @@ import (
 	api "github.com/codemodify/commander/commanderapi"
 	ui "goframework.io/desktop-ui"
 	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 	paint2d "goframework.io/graphics-paint2d"
 )
 
@@ -51,4 +52,60 @@ func TestTheWindowWithoutADaemon(t *testing.T) {
 	}
 	a.SetConnected(false)
 	application.PumpOnce()
+}
+
+// The panes paint in the window's look: the web's palettes in its own
+// pair and the high-contrast pair, any other look's made from its colours
+// and readable; a change of look repaints them.
+func TestThePanesFollowTheLook(t *testing.T) {
+	application := ui.New(ui.Options{Headless: true})
+	application.SetTheme(style.ThemeOverride{Pack: "vscode-night"})
+	caller := noDaemon{}
+	a := app.New(context.Background(), application, app.APIs{
+		Files: api.NewFiles(caller), Jobs: api.NewJobs(caller), Terminals: api.NewTerminals(caller),
+		Connections: api.NewConnections(caller), Desktop: api.NewDesktop(caller), Daemon: api.NewDaemon(caller),
+	}, api.NewWorkspace(caller))
+	window, err := application.NewWindow(platform.WindowOptions{Title: "commander", Width: 1000, Height: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Window = window
+	Init(a)
+	if colors != webPalettes["vscode-night"] {
+		t.Error("the default look is not painted in the web's dark palette")
+	}
+	for pack, web := range webPalettes {
+		application.SetTheme(style.ThemeOverride{Pack: pack})
+		if colors != web {
+			t.Errorf("%s is not painted in the web's palette", pack)
+		}
+	}
+	// win95 (desktop-ui-themes-highcontrast is built on it) and the core's two
+	for _, pack := range []string{"win95", "light", "dark"} {
+		application.SetTheme(style.ThemeOverride{Pack: pack})
+		application.PumpOnce()
+		if style.LookAppearance(application.Look()).Name != pack {
+			t.Fatalf("the look is %s, not %s", style.LookAppearance(application.Look()).Name, pack)
+		}
+		for _, web := range webPalettes {
+			if colors == web {
+				t.Errorf("%s is painted in a web palette", pack)
+			}
+		}
+		look := application.Look()
+		if colors.bg != opaque(style.ViewBackgroundOf(look, style.StateNone), look.Palette().Background) {
+			t.Errorf("%s: the list is not on the look's view ground", pack)
+		}
+		for name, pair := range map[string][2]paint2d.Color{
+			"text": {colors.fg, colors.bg}, "folders": {colors.accent, colors.bg}, "cursor row": {colors.onCursor, colors.rowSelected},
+			"dim": {colors.fgDim, colors.bg}, "marked": {colors.onHot, colors.hot},
+		} {
+			if ratio := style.ContrastRatio(pair[0], pair[1]); ratio < 3 {
+				t.Errorf("%s: the %s read at %.2f:1", pack, name, ratio)
+			}
+		}
+	}
+	if img := window.Capture(); img == nil || img.Width == 0 {
+		t.Fatal("nothing painted")
+	}
 }

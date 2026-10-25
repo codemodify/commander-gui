@@ -359,14 +359,26 @@ func TestTray(t *testing.T) {
 	equal(t, len(tray.Update(state)), 0)
 }
 
-func TestLookPack(t *testing.T) {
-	core := func(pack string) bool { return pack == "light" || pack == "dark" }
-	equal(t, LookPack("dark", core), "dark")
-	equal(t, LookPack("", core), "dark")
-	equal(t, LookPack("light", core), "light")
-	equal(t, LookPack("high-contrast-dark", core), "dark")
-	equal(t, LookPack("high-contrast-dark", func(string) bool { return true }), "win-highcontrast")
-	equal(t, LookPack("high-contrast-light", func(string) bool { return true }), "win-highcontrast-light")
-	equal(t, LookPack("high-contrast-light", core), "light")
-	equal(t, LookPack("light", func(string) bool { return false }), "")
+// The desktop theme: the workspace's desktop entry when the program has
+// the pack, else the default; the web's and the terminal's are not read.
+func TestTheme(t *testing.T) {
+	linked := func(pack string) bool { return pack == "breeze" || pack == DefaultTheme }
+	equal(t, Theme(nil, linked), DefaultTheme)
+	equal(t, Theme(&api.Snapshot{}, linked), DefaultTheme)
+	equal(t, Theme(&api.Snapshot{Themes: map[string]string{api.DesktopRenderer: "breeze"}}, linked), "breeze")
+	// another kind's theme is not this one's
+	equal(t, Theme(&api.Snapshot{Themes: map[string]string{api.WebRenderer: "light", api.TerminalRenderer: "breeze"}}, linked), DefaultTheme)
+	// a name the program does not have: the default
+	equal(t, Theme(&api.Snapshot{Themes: map[string]string{api.DesktopRenderer: "light-ish"}}, linked), DefaultTheme)
+}
+
+// The list: the toolkit's order and names, the default marked; choosing a
+// pack sets the desktop entry, the default clears it.
+func TestThemeChoices(t *testing.T) {
+	choices := ThemeChoices([]ThemeChoice{{"win95", "Windows 95"}, {DefaultTheme, "VS Code Night"}, {"bare", ""}})
+	equalSlice(t, choices, []ThemeChoice{{"win95", "Windows 95"}, {DefaultTheme, "VS Code Night (default)"}, {"bare", "bare"}})
+	command := SetTheme("breeze")
+	equal(t, *command.SetTheme, api.Theme{Renderer: api.DesktopRenderer, Theme: "breeze"})
+	command = SetTheme(DefaultTheme)
+	equal(t, *command.SetTheme, api.Theme{Renderer: api.DesktopRenderer, Theme: ""})
 }

@@ -56,7 +56,8 @@ func Init(a *app.App) {
 	content := widgets.NewColumn(header, p.split, footer).WithGap(0)
 	content.AddFlex(p.split, 1)
 	p.root = newRoot(p, content)
-	p.setTheme("dark")
+	p.followLook()
+	a.UI.OnLookChange(p.followLook)
 	p.setHooks()
 
 	a.Mirror.Listen(func(changed *mirror.Changed) { p.changed(changed) })
@@ -153,12 +154,8 @@ func (thisRef *panesUI) loadInfo() {
 
 // changed follows the workspace.
 func (thisRef *panesUI) changed(changed *mirror.Changed) {
-	state := thisRef.a.Mirror.State()
 	if changed.Whole {
 		thisRef.archivesKnown = false
-	}
-	if (changed.Whole || changed.Theme) && state != nil {
-		thisRef.setTheme(state.Theme)
 	}
 	if changed.Whole || changed.ActivePane {
 		thisRef.pending = ""
@@ -172,10 +169,11 @@ func (thisRef *panesUI) changed(changed *mirror.Changed) {
 	}
 }
 
-// setTheme paints the panes, the header and the footer in a workspace
-// theme's palette.
-func (thisRef *panesUI) setTheme(name string) {
-	setTheme(thisRef.root, name)
+// followLook paints the panes, the header and the footer in the palette of
+// the application's look (the workspace's desktop theme, which the
+// features apply).
+func (thisRef *panesUI) followLook() {
+	setLook(thisRef.root, thisRef.a.UI.Look())
 	for _, pane := range thisRef.panes {
 		pane.ui.paintStrips()
 	}

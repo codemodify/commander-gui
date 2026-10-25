@@ -232,6 +232,7 @@ func (thisRef *fileList) paintRow(ctx *paint2d.Context, box paint2d.Rect, cells 
 		ink = colors.onHot
 	case cursor:
 		ctx.DrawRect(box, paint2d.Fill(colors.rowSelected))
+		ink = colors.onCursor
 	case st.Hovered():
 		ctx.DrawRect(box, paint2d.Fill(colors.rowHover))
 	case i%2 == 1:
@@ -247,8 +248,11 @@ func (thisRef *fileList) paintRow(ctx *paint2d.Context, box paint2d.Rect, cells 
 		ctx.DrawRect(box.Inset(dp(thisRef, 0.5)), paint2d.StrokePaint(outline, dp(thisRef, 1)))
 	}
 	dim := colors.fgDim
-	if selected {
+	switch {
+	case selected:
 		dim = colors.onHot.WithAlpha(0.8)
+	case cursor && colors.onCursor != colors.fg:
+		dim = colors.onCursor.WithAlpha(0.8)
 	}
 	regular := font(thisRef, listFont, false)
 	for c, column := range pane.p.columns {

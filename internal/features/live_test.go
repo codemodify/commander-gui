@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -492,36 +493,41 @@ func TestLiveTray(t *testing.T) {
 
 func TestLiveDialogs(t *testing.T) {
 	l := newLive(t)
-	theme := l.a.Mirror.State().Theme
+	desktop, web := l.a.Mirror.State().Themes[api.DesktopRenderer], l.a.Mirror.State().Themes[api.WebRenderer]
 	shot := func(name string) {
 		l.pump(200 * time.Millisecond)
 		l.shot(name)
 	}
-	// the settings, and the theme followed by the look
+	// the settings, and the desktop theme followed by the look; the web's
+	// stays
 	l.a.Hooks.ShowSettings()
 	shot("settings")
 	if !l.features.settings.dialog.open {
 		t.Error("no settings dialog")
 	}
-	l.features.settings.theme.Select(1)
-	l.features.settings.theme.OnChange(1)
-	l.until("the light look", 10*time.Second, func() bool { return l.ui.Theme().Pack == "light" })
-	shot("settings-light")
-	// the high-contrast themes in desktop-ui-themes-highcontrast's pair
-	l.features.settings.theme.Select(2)
-	l.features.settings.theme.OnChange(2)
-	l.until("High Contrast Black", 10*time.Second, func() bool { return l.ui.Theme().Pack == "win-highcontrast" })
-	shot("settings-highcontrast-dark")
-	l.features.settings.theme.Select(3)
-	l.features.settings.theme.OnChange(3)
-	l.until("High Contrast White", 10*time.Second, func() bool { return l.ui.Theme().Pack == "win-highcontrast-light" })
-	shot("settings-highcontrast-light")
-	l.features.settings.dialog.close()
-	if theme == "" {
-		theme = "dark"
+	// the list: desktop-ui's looks by their names, the default marked
+	l.features.settings.theme.Open()
+	shot("settings-themes")
+	l.features.settings.theme.Close()
+	for _, pack := range []string{"vscode", "breeze", "win95", "win-highcontrast"} {
+		index := slices.IndexFunc(l.features.settings.themes, func(found model.ThemeChoice) bool { return found.ID == pack })
+		if index < 0 {
+			t.Fatalf("no %s in the list", pack)
+		}
+		l.features.settings.theme.Select(index) // OnChange, as a click
+		l.until("the look "+pack, 10*time.Second, func() bool {
+			return l.ui.Theme().Pack == pack && l.a.Mirror.State().Themes[api.DesktopRenderer] == pack
+		})
+		shot("settings-" + pack)
+		if got := l.a.Mirror.State().Themes[api.WebRenderer]; got != web {
+			t.Errorf("the web's theme went from %q to %q", web, got)
+		}
 	}
-	l.apply(api.Command{SetTheme: &theme})
-	l.until("the look back", 10*time.Second, func() bool { return l.ui.Theme().Pack == model.LookPack(theme, style.ThemePackAvailable) })
+	l.features.settings.dialog.close()
+	l.apply(model.SetTheme(desktop))
+	l.until("the look back", 10*time.Second, func() bool {
+		return l.ui.Theme().Pack == model.Theme(l.a.Mirror.State(), style.ThemePackAvailable)
+	})
 
 	// the header's actions
 	actions := map[string]func(){}

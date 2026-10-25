@@ -12,9 +12,8 @@ import (
 	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/style"
 
-	// the high-contrast pair the high-contrast themes are shown in
-	// (model.LookPack)
-	_ "goframework.io/desktop-ui-themes-highcontrast"
+	// every look desktop-ui has: Settings → theme offers them all
+	_ "goframework.io/desktop-ui-themes-all"
 )
 
 // program is a program the daemon launches: its setting (a JSON array),
@@ -34,14 +33,15 @@ var programs = []program{
 
 func (thisRef program) listKey() string { return thisRef.setting + ".list" }
 
-// settings is the settings dialog (the gear): the theme (SetTheme, and the
-// window's look with it); the programs the daemon launches; what a
+// settings is the settings dialog (the gear): the theme (the desktop
+// renderers' look, a desktop-ui pack); the programs the daemon launches; what a
 // double-click does; the file-type groups of the Exclude filters; the
 // sources the plugins bring.
 type settings struct {
 	features    *features
 	dialog      *dialog
 	theme       *widgets.ComboBox
+	themes      []model.ThemeChoice
 	programs    []*widgets.ComboBox
 	doubleClick *widgets.Checkbox
 	groups      map[string]*widgets.TextField
@@ -55,6 +55,7 @@ func (thisRef *features) initSettings() {
 	s := &settings{features: thisRef, groups: map[string]*widgets.TextField{}}
 	thisRef.settings = s
 	thisRef.a.Hooks.ShowSettings = s.show
+	s.applyLook()
 	thisRef.a.Mirror.Listen(func(changed *mirror.Changed) {
 		if changed.Whole || changed.Theme {
 			s.applyLook()
@@ -65,20 +66,26 @@ func (thisRef *features) initSettings() {
 	})
 }
 
-// applyLook shows the window in the desktop-ui pack of the workspace's
-// theme.
+// applyLook shows the application (its windows, dialogs and menus) in the
+// workspace's desktop theme; before the workspace is known, the default.
 func (thisRef *settings) applyLook() {
-	state := thisRef.features.a.Mirror.State()
-	if state == nil {
-		return
-	}
-	pack := model.LookPack(state.Theme, style.ThemePackAvailable)
+	pack := model.Theme(thisRef.features.a.Mirror.State(), style.ThemePackAvailable)
 	current := thisRef.features.a.UI.Theme()
 	if pack == current.Pack {
 		return
 	}
 	current.Pack = pack
 	thisRef.features.a.UI.SetTheme(current)
+}
+
+// linkedPacks are the looks the program has (the engines it imports and
+// the core's two), as desktop-ui lists them: by era, by their own names.
+func linkedPacks() []model.ThemeChoice {
+	var packs []model.ThemeChoice
+	for _, pack := range style.ListBuiltinThemes() {
+		packs = append(packs, model.ThemeChoice{ID: pack.Name, Label: pack.Display()})
+	}
+	return packs
 }
 
 func (thisRef *settings) values() map[string]string {
@@ -111,17 +118,17 @@ func (thisRef *settings) choices(p program) (lines []string, current string) {
 
 func (thisRef *settings) make() {
 	f := thisRef.features
-	themes := []string{}
-	for _, theme := range model.Themes {
-		themes = append(themes, theme.Label)
+	thisRef.themes = model.ThemeChoices(linkedPacks())
+	labels := []string{}
+	for _, theme := range thisRef.themes {
+		labels = append(labels, theme.Label)
 	}
-	thisRef.theme = widgets.NewComboBox(themes, 0, nil)
+	thisRef.theme = widgets.NewComboBox(labels, 0, nil)
 	thisRef.theme.OnChange = func(i int) {
-		if thisRef.painting || i < 0 || i >= len(model.Themes) {
+		if thisRef.painting || i < 0 || i >= len(thisRef.themes) {
 			return
 		}
-		theme := model.Themes[i].ID
-		f.a.Apply(func(err error) { f.failed("set the theme", err) }, api.Command{SetTheme: &theme})
+		f.a.Apply(func(err error) { f.failed("set the theme", err) }, model.SetTheme(thisRef.themes[i].ID))
 	}
 	form := widgets.NewForm()
 	form.AddRow("Theme", thisRef.theme)
@@ -216,11 +223,8 @@ func (thisRef *settings) show() {
 func (thisRef *settings) paint() {
 	thisRef.painting = true
 	defer func() { thisRef.painting = false }()
-	theme := "dark"
-	if state := thisRef.features.a.Mirror.State(); state != nil && state.Theme != "" {
-		theme = state.Theme
-	}
-	for index, found := range model.Themes {
+	theme := model.Theme(thisRef.features.a.Mirror.State(), style.ThemePackAvailable)
+	for index, found := range thisRef.themes {
 		if found.ID == theme {
 			thisRef.theme.Select(index)
 		}

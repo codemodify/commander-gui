@@ -8,22 +8,26 @@ import (
 	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
 
-	// the flat looks the window's widgets (tabs, fields, menus, dialogs)
-	// are drawn in, as close as there is to the web renderer's
+	// the web renderer's look, the default (vscode-night)
 	_ "goframework.io/desktop-ui-themes-web"
+	// the high-contrast pair the web's palettes are kept for
+	_ "goframework.io/desktop-ui-themes-highcontrast"
 )
 
-// The colours the panes paint their own parts in: commander-web's
-// index.html palette (its CSS variables), one per workspace theme.
+// The colours the panes paint their own parts in (the rows, the strips,
+// the header): the window's look's, the panes following it. Four looks
+// keep commander-web's index.html palettes (its CSS variables): the web's
+// own pair and the high-contrast pair, as the web's themes paint them.
 
-// palette is a theme's colours.
+// palette is a look's colours.
 type palette struct {
-	bg, panel, panelActive, fg, fgDim, accent, onAccent  paint2d.Color
+	bg, panelActive, fg, fgDim, accent                   paint2d.Color
 	rowHover, rowSelected, rowAlt, headerBg, tabBarBg    paint2d.Color
-	tabBg, inputBg, inputBgFocus, border, borderSubtle   paint2d.Color
+	inputBg, border, borderSubtle                        paint2d.Color
 	hot, onHot, readOnly, connected, disconnected, black paint2d.Color
-	// pack is the look the window's widgets are drawn in.
-	pack string
+	// onCursor is the ink on the cursor's row: fg, or where fg does not
+	// read on rowSelected (the web's high-contrast pair), black or white.
+	onCursor paint2d.Color
 }
 
 func hex(text string) paint2d.Color {
@@ -35,57 +39,119 @@ func hex(text string) paint2d.Color {
 	return paint2d.RGB(float32(v>>16&0xff)/255, float32(v>>8&0xff)/255, float32(v&0xff)/255)
 }
 
-// palettes are index.html's themes by the workspace's names.
-var palettes = map[string]*palette{
-	"dark": {
-		bg: hex("#1a1c20"), panel: hex("#232630"), panelActive: hex("#2d3140"), fg: hex("#d6dae0"), fgDim: hex("#8a90a0"),
-		accent: hex("#6ca6ff"), onAccent: hex("#000"), rowHover: hex("#2c3040"), rowSelected: hex("#2f4a7d"), rowAlt: hex("#1f2229"),
-		headerBg: hex("#15171d"), tabBarBg: hex("#1b1d25"), tabBg: hex("#2a2d38"), inputBg: hex("#15171d"), inputBgFocus: hex("#1e2029"),
-		border: hex("#000"), borderSubtle: hex("#000"), hot: hex("#ff8c1a"), onHot: hex("#1a0f00"), pack: "vscode-night",
+// webPalettes are index.html's themes by the pack each is shown in.
+var webPalettes = map[string]*palette{
+	"vscode-night": { // the web's dark
+		bg: hex("#1a1c20"), panelActive: hex("#2d3140"), fg: hex("#d6dae0"), fgDim: hex("#8a90a0"),
+		accent: hex("#6ca6ff"), rowHover: hex("#2c3040"), rowSelected: hex("#2f4a7d"), rowAlt: hex("#1f2229"),
+		headerBg: hex("#15171d"), tabBarBg: hex("#1b1d25"), inputBg: hex("#15171d"),
+		border: hex("#000"), borderSubtle: hex("#000"), hot: hex("#ff8c1a"), onHot: hex("#1a0f00"),
 	},
-	"light": {
-		bg: hex("#f5f5f5"), panel: hex("#ececec"), panelActive: hex("#dcdcdc"), fg: hex("#222"), fgDim: hex("#666"),
-		accent: hex("#1964d0"), onAccent: hex("#fff"), rowHover: hex("#e2e8ef"), rowSelected: hex("#cfe1f7"), rowAlt: hex("#ececec"),
-		headerBg: hex("#e6e6e6"), tabBarBg: hex("#dcdcdc"), tabBg: hex("#f0f0f0"), inputBg: hex("#fff"), inputBgFocus: hex("#fff"),
-		border: hex("#bbb"), borderSubtle: hex("#ccc"), hot: hex("#ff8c1a"), onHot: hex("#1a0f00"), pack: "vscode",
+	"vscode": { // the web's light
+		bg: hex("#f5f5f5"), panelActive: hex("#dcdcdc"), fg: hex("#222"), fgDim: hex("#666"),
+		accent: hex("#1964d0"), rowHover: hex("#e2e8ef"), rowSelected: hex("#cfe1f7"), rowAlt: hex("#ececec"),
+		headerBg: hex("#e6e6e6"), tabBarBg: hex("#dcdcdc"), inputBg: hex("#fff"),
+		border: hex("#bbb"), borderSubtle: hex("#ccc"), hot: hex("#ff8c1a"), onHot: hex("#1a0f00"),
 	},
-	"high-contrast-dark": {
-		bg: hex("#000"), panel: hex("#000"), panelActive: hex("#222"), fg: hex("#fff"), fgDim: hex("#ccc"),
-		accent: hex("#ffff00"), onAccent: hex("#000"), rowHover: hex("#222"), rowSelected: hex("#ffff00"), rowAlt: hex("#0a0a0a"),
-		headerBg: hex("#000"), tabBarBg: hex("#000"), tabBg: hex("#222"), inputBg: hex("#000"), inputBgFocus: hex("#222"),
-		border: hex("#fff"), borderSubtle: hex("#fff"), hot: hex("#ff8c00"), onHot: hex("#000"), pack: "dark",
+	"win-highcontrast": { // the web's high-contrast dark
+		bg: hex("#000"), panelActive: hex("#222"), fg: hex("#fff"), fgDim: hex("#ccc"),
+		accent: hex("#ffff00"), rowHover: hex("#222"), rowSelected: hex("#ffff00"), rowAlt: hex("#0a0a0a"),
+		headerBg: hex("#000"), tabBarBg: hex("#000"), inputBg: hex("#000"),
+		border: hex("#fff"), borderSubtle: hex("#fff"), hot: hex("#ff8c00"), onHot: hex("#000"),
 	},
-	"high-contrast-light": {
-		bg: hex("#fff"), panel: hex("#fff"), panelActive: hex("#eaeaea"), fg: hex("#000"), fgDim: hex("#222"),
-		accent: hex("#0000cc"), onAccent: hex("#fff"), rowHover: hex("#eaeaea"), rowSelected: hex("#0000cc"), rowAlt: hex("#f0f0f0"),
-		headerBg: hex("#fff"), tabBarBg: hex("#fff"), tabBg: hex("#eaeaea"), inputBg: hex("#fff"), inputBgFocus: hex("#eaeaea"),
-		border: hex("#000"), borderSubtle: hex("#000"), hot: hex("#ff8c00"), onHot: hex("#000"), pack: "light",
+	"win-highcontrast-light": { // the web's high-contrast light
+		bg: hex("#fff"), panelActive: hex("#eaeaea"), fg: hex("#000"), fgDim: hex("#222"),
+		accent: hex("#0000cc"), rowHover: hex("#eaeaea"), rowSelected: hex("#0000cc"), rowAlt: hex("#f0f0f0"),
+		headerBg: hex("#fff"), tabBarBg: hex("#fff"), inputBg: hex("#fff"),
+		border: hex("#000"), borderSubtle: hex("#000"), hot: hex("#ff8c00"), onHot: hex("#000"),
 	},
 }
 
 func init() {
-	for _, p := range palettes {
-		p.readOnly = hex("#ff8c00") // CSS darkorange
-		p.connected = hex("#31c048")
-		p.disconnected = hex("#d13838")
-		p.black = hex("#000")
+	for _, p := range webPalettes {
+		p.status()
 	}
 }
 
-// colors is the palette the panes paint in now; the workspace's theme
-// changes it (setTheme).
-var colors = palettes["dark"]
+// status sets the colours that mean the same in every look: a read-only
+// folder (CSS darkorange), the daemon reached or not, the terminal's
+// ground; and the ink on the cursor's row.
+func (thisRef *palette) status() {
+	thisRef.onCursor = style.ReadableOn(thisRef.rowSelected, style.MinInkContrast, thisRef.fg)
+	thisRef.readOnly = hex("#ff8c00")
+	thisRef.connected = hex("#31c048")
+	thisRef.disconnected = hex("#d13838")
+	thisRef.black = hex("#000")
+}
 
-// setTheme takes the workspace's theme: the panes paint in its palette.
-// The widgets' look (the desktop-ui pack) is the application's, which the
-// features set for the whole window, dialogs and menus too
-// (features/settings.go, applyLook).
-func setTheme(root widget.Component, name string) {
-	found := palettes[name]
-	if found == nil {
-		found = palettes["dark"]
+// paletteOf is the panes' palette in a look: the web's for its four, else
+// made from the look's own: the list on the look's view ground, the
+// strips on its surface, the cursor's row in its accent, tinted, every
+// ink readable on what it is drawn on. The marked rows stay the web's
+// orange, which is commander's mark in every renderer.
+func paletteOf(look style.LookAndFeel) *palette {
+	if look == nil {
+		return webPalettes["vscode-night"]
 	}
-	colors = found
+	if found := webPalettes[style.LookAppearance(look).Name]; found != nil {
+		return found
+	}
+	lp := look.Palette()
+	bg := opaque(style.ViewBackgroundOf(look, style.StateNone), lp.Background)
+	strip := opaque(lp.Surface, bg)
+	fg := inkOn(opaque(lp.Text, bg), bg, strip)
+	if style.ContrastRatio(fg, strip) < style.MinInkContrast {
+		// a surface the view's ink does not read on: the strips on the
+		// view's ground, a shade off it
+		fg = inkOn(opaque(lp.Text, bg), bg)
+		strip = mix(fg, bg, 0.06)
+	}
+	accent := opaque(lp.Accent, fg)
+	p := &palette{
+		bg: bg, fg: fg, fgDim: inkOn(opaque(lp.TextMuted, fg), bg, strip), accent: inkOn(accent, bg),
+		panelActive: mix(fg, strip, 0.08), rowHover: mix(fg, bg, 0.07), rowAlt: mix(fg, bg, 0.03),
+		rowSelected: mix(accent, bg, 0.3), headerBg: strip, tabBarBg: strip, inputBg: opaque(lp.Field, bg),
+		border: opaque(lp.Border, fg), borderSubtle: opaque(lp.Divider, opaque(lp.Border, fg)),
+		hot: hex("#ff8c1a"), onHot: hex("#1a0f00"),
+	}
+	if style.ContrastRatio(fg, p.rowSelected) < style.MinInkContrast {
+		p.rowSelected = mix(accent, bg, 0.15)
+	}
+	p.status()
+	return p
+}
+
+// inkOn is c moved along its lightness until it reads on every ground
+// (style.ReadableInk on each in turn).
+func inkOn(c paint2d.Color, grounds ...paint2d.Color) paint2d.Color {
+	for range 2 {
+		for _, ground := range grounds {
+			c = style.ReadableInk(c, ground)
+		}
+	}
+	return c
+}
+
+// opaque is c drawn over ground (ground for an unset c).
+func opaque(c, ground paint2d.Color) paint2d.Color {
+	if style.ColorUnset(c) {
+		return ground
+	}
+	if c.A >= 1 {
+		return c
+	}
+	return paint2d.RGB(ground.R+(c.R-ground.R)*c.A, ground.G+(c.G-ground.G)*c.A, ground.B+(c.B-ground.B)*c.A)
+}
+
+// colors is the palette the panes paint in now; the window's look changes
+// it (setLook).
+var colors = webPalettes["vscode-night"]
+
+// setLook takes the window's look: the panes paint in its palette. The
+// look is the application's, which the features set from the workspace's
+// desktop theme (features/settings.go, applyLook).
+func setLook(root widget.Component, look style.LookAndFeel) {
+	colors = paletteOf(look)
 	invalidateAll(root)
 }
 
