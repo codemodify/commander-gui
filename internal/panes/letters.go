@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/codemodify/commander-gui/internal/app"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
@@ -23,6 +24,8 @@ import (
 // off dims it, run does it; sub are a submenu's rows, items rows of no
 // letter of commander's (the "open with" programs).
 type letterItem struct {
+	// id is the row's in commander's UI contract ("commands.newFile").
+	id     string
 	letter rune
 	text   string
 	icon   string
@@ -36,6 +39,8 @@ type letterItem struct {
 // scope where the key works, items the lettered rows, extra the rows
 // after them, under a rule (the bookmarks).
 type letterMenu struct {
+	// id is the menu's in commander's UI contract.
+	id    string
 	key   chord
 	help  string
 	scope keyScope
@@ -73,8 +78,8 @@ func noTargets(c *letterContext) bool { return !c.writable || len(c.targets()) =
 
 // letterMenus are the letter menus, as the help lists them.
 var letterMenus = []letterMenu{
-	{key: chord{platform.KeyB, ctrl}, help: "Ctrl+B", scope: inPane, items: []letterItem{
-		{letter: 'B', text: "bookmark the folder", icon: "folder-new",
+	{id: uiid.ID("bookmarks"), key: chord{platform.KeyB, ctrl}, help: "Ctrl+B", scope: inPane, items: []letterItem{
+		{id: uiid.ID("bookmarks.bookmarkFolder"), letter: 'B', text: "bookmark the folder", icon: "folder-new",
 			off: func(c *letterContext) bool { _, here := c.p.bookmarked(c.id); return !c.files || here },
 			run: func(c *letterContext) {
 				if folder, ok := c.pane.folder(); ok {
@@ -85,7 +90,7 @@ var letterMenus = []letterMenu{
 					c.p.bookmark(folder, title)
 				}
 			}},
-		{letter: 'R', text: "remove the folder's bookmark", icon: "trash",
+		{id: uiid.ID("bookmarks.unbookmarkFolder"), letter: 'R', text: "remove the folder's bookmark", icon: "trash",
 			off: func(c *letterContext) bool { _, here := c.p.bookmarked(c.id); return !here },
 			run: func(c *letterContext) {
 				if folder, here := c.p.bookmarked(c.id); here {
@@ -93,16 +98,16 @@ var letterMenus = []letterMenu{
 				}
 			}},
 	}, extra: func(c *letterContext) []*widgets.MenuItem { return c.p.bookmarkList(c.id) }},
-	{key: chord{platform.KeyG, ctrl}, help: "Ctrl+G", scope: inPane, items: []letterItem{
-		{letter: 'H', text: "home folder", icon: "home", off: noFiles, run: func(c *letterContext) { c.p.home(c.id) }},
-		{letter: 'C', text: "CD into…", icon: "folder", off: noFiles, run: func(c *letterContext) { c.p.cdInto(c.id) }},
+	{id: uiid.ID("go"), key: chord{platform.KeyG, ctrl}, help: "Ctrl+G", scope: inPane, items: []letterItem{
+		{id: uiid.ID("go.home"), letter: 'H', text: "home folder", icon: "home", off: noFiles, run: func(c *letterContext) { c.p.home(c.id) }},
+		{id: uiid.ID("go.cdInto"), letter: 'C', text: "CD into…", icon: "folder", off: noFiles, run: func(c *letterContext) { c.p.cdInto(c.id) }},
 	}},
-	{key: chord{platform.KeyF, ctrlShift}, help: "Ctrl+Shift+F", scope: inTerminal, items: []letterItem{
-		{letter: 'N', text: "new file", icon: "file-new", off: readOnly, run: func(c *letterContext) { c.p.make(c.id, false) }},
-		{letter: 'C', text: "copy", icon: "copy", sub: []letterItem{
-			{letter: 'L', text: "clone", icon: "clone", off: noTargets, run: func(c *letterContext) { c.p.clone(c.id, c.targets()) }},
-			{letter: 'M', text: "compare", icon: "compare", off: noFiles, run: func(c *letterContext) { c.p.compare(c.id) }},
-			{letter: 'P', text: "copy path", icon: "copy", off: noFiles, run: func(c *letterContext) {
+	{id: uiid.ID("commands"), key: chord{platform.KeyF, ctrlShift}, help: "Ctrl+Shift+F", scope: inTerminal, items: []letterItem{
+		{id: uiid.ID("commands.newFile"), letter: 'N', text: "new file", icon: "file-new", off: readOnly, run: func(c *letterContext) { c.p.make(c.id, false) }},
+		{id: uiid.ID("commands.copyGroup"), letter: 'C', text: "copy", icon: "copy", sub: []letterItem{
+			{id: uiid.ID("commands.clone"), letter: 'L', text: "clone", icon: "clone", off: noTargets, run: func(c *letterContext) { c.p.clone(c.id, c.targets()) }},
+			{id: uiid.ID("commands.compare"), letter: 'M', text: "compare", icon: "compare", off: noFiles, run: func(c *letterContext) { c.p.compare(c.id) }},
+			{id: uiid.ID("commands.copyPath"), letter: 'P', text: "copy path", icon: "copy", off: noFiles, run: func(c *letterContext) {
 				items := c.targets()
 				if len(items) == 0 {
 					c.p.copyText(c.p.pathText(c.id, nil))
@@ -115,56 +120,47 @@ var letterMenus = []letterMenu{
 				c.p.copyText(strings.Join(paths, "\n"))
 			}},
 		}},
-		{letter: 'L', text: "sym-link", icon: "link", off: noTargets, run: func(c *letterContext) { c.p.symlink(c.id, c.targets()) }},
-		{letter: 'U', text: "unpack", icon: "pack", off: func(c *letterContext) bool { return !c.archive },
+		{id: uiid.ID("commands.symlink"), letter: 'L', text: "sym-link", icon: "link", off: noTargets, run: func(c *letterContext) { c.p.symlink(c.id, c.targets()) }},
+		{id: uiid.ID("commands.unpack"), letter: 'U', text: "unpack", icon: "pack", off: func(c *letterContext) bool { return !c.archive },
 			run: func(c *letterContext) { c.p.unpack(c.id, c.pane.cursorItem()) }},
-		{letter: 'O', text: "open", icon: "gear", sub: []letterItem{
-			{letter: 'W', text: "open with…", icon: "gear", off: func(c *letterContext) bool {
+		{id: uiid.ID("commands.openGroup"), letter: 'O', text: "open", icon: "gear", sub: []letterItem{
+			{id: uiid.ID("commands.openWith"), letter: 'W', text: "open with…", icon: "gear", off: func(c *letterContext) bool {
 				item := c.pane.cursorItem()
 				return !c.files || item == nil || item.Parent || item.Folder
 			}, items: func(c *letterContext) []*widgets.MenuItem {
 				places := c.places()
-				cursor := c.pane.placeOf(c.pane.cursorItem())
-				return []*widgets.MenuItem{
-					item("edit", "editor", func() { c.p.launch("editor", places) }),
-					item("file", "system default", func() { c.p.launch("open", places) }),
-					item("eye", "quick viewer", func() {
-						if c.p.a.Hooks.OpenViewer != nil {
-							c.p.a.Hooks.OpenViewer(c.id, cursor)
-						}
-					}),
-				}
+				return c.p.openWithRows(c.id, func() []api.Place { return places }, c.pane.placeOf(c.pane.cursorItem()), true)
 			}},
-			{letter: 'T', text: "open in terminal", icon: "terminal", off: noFiles, run: func(c *letterContext) { c.p.openTerminal(c.id) }},
+			{id: uiid.ID("commands.openInTerminal"), letter: 'T', text: "open in terminal", icon: "terminal", off: noFiles, run: func(c *letterContext) { c.p.openTerminal(c.id) }},
 		}},
-		{letter: 'M', text: "stash", icon: "stash", sub: []letterItem{
-			{letter: 'S', text: "stash the selection", icon: "stash", off: func(c *letterContext) bool { return !c.files || len(c.targets()) == 0 },
+		{id: uiid.ID("commands.stashGroup"), letter: 'M', text: "stash", icon: "stash", sub: []letterItem{
+			{id: uiid.ID("commands.stash"), letter: 'S', text: "stash the selection", icon: "stash", off: func(c *letterContext) bool { return !c.files || len(c.targets()) == 0 },
 				run: func(c *letterContext) { c.p.stashItems(c.id, c.targets()) }},
-			{letter: 'V', text: "the stash", icon: "stash", run: func(c *letterContext) { c.p.stashMenu(c.id) }},
+			{id: uiid.ID("commands.showStash"), letter: 'V', text: "the stash", icon: "stash", run: func(c *letterContext) { c.p.stashMenu(c.id) }},
 		}},
-		{letter: 'E', text: "note the selection", icon: "notes", run: func(c *letterContext) { c.p.noteSelection(c.id) }},
-		{letter: '.', text: "hidden files", icon: "eye", off: noFiles, run: func(c *letterContext) { c.p.toggleHidden(c.id) }},
-		{letter: 'S', text: "sort", icon: "list", sub: []letterItem{
-			{letter: 'N', text: "name", off: noFiles, run: func(c *letterContext) { c.p.sortBy(c.id, "name") }},
-			{letter: 'T', text: "time", off: noFiles, run: func(c *letterContext) { c.p.sortBy(c.id, "mtime") }},
-			{letter: 'S', text: "size", off: noFiles, run: func(c *letterContext) { c.p.sortBy(c.id, "size") }},
+		{id: uiid.ID("commands.note"), letter: 'E', text: "note the selection", icon: "notes", run: func(c *letterContext) { c.p.noteSelection(c.id) }},
+		{id: uiid.ID("commands.hidden"), letter: '.', text: "hidden files", icon: "eye", off: noFiles, run: func(c *letterContext) { c.p.toggleHidden(c.id) }},
+		{id: uiid.ID("commands.sortGroup"), letter: 'S', text: "sort", icon: "list", sub: []letterItem{
+			{id: uiid.ID("commands.sortName"), letter: 'N', text: "name", off: noFiles, run: func(c *letterContext) { c.p.sortBy(c.id, "name") }},
+			{id: uiid.ID("commands.sortTime"), letter: 'T', text: "time", off: noFiles, run: func(c *letterContext) { c.p.sortBy(c.id, "mtime") }},
+			{id: uiid.ID("commands.sortSize"), letter: 'S', text: "size", off: noFiles, run: func(c *letterContext) { c.p.sortBy(c.id, "size") }},
 		}},
-		{letter: 'D', text: "download a URL", icon: "download", run: func(c *letterContext) { c.p.headerAction("download") }},
-		{letter: 'T', text: "settings", icon: "gear", run: func(c *letterContext) {
+		{id: uiid.ID("commands.download"), letter: 'D', text: "download a URL", icon: "download", run: func(c *letterContext) { c.p.headerAction("download") }},
+		{id: uiid.ID("commands.settings"), letter: 'T', text: "settings", icon: "gear", run: func(c *letterContext) {
 			if c.p.a.Hooks.ShowSettings != nil {
 				c.p.a.Hooks.ShowSettings()
 			}
 		}},
-		{letter: 'H', text: "help", icon: "help", run: func(c *letterContext) {
+		{id: uiid.ID("commands.help"), letter: 'H', text: "help", icon: "help", run: func(c *letterContext) {
 			if c.p.a.Hooks.ShowHelp != nil {
 				c.p.a.Hooks.ShowHelp()
 			}
 		}},
 		// the web's alone: a desktop window has the keys anyway
-		{letter: 'K', text: "capture keys", icon: "keyboard", off: func(*letterContext) bool { return true }},
-		{letter: 'R', text: "leave the terminal", icon: "arrow-right", off: func(c *letterContext) bool { return !c.inTerminal },
+		{id: uiid.ID("commands.captureKeys"), letter: 'K', text: "capture keys", icon: "keyboard", off: func(*letterContext) bool { return true }},
+		{id: uiid.ID("commands.leaveTerminal"), letter: 'R', text: "leave the terminal", icon: "arrow-right", off: func(c *letterContext) bool { return !c.inTerminal },
 			run: func(c *letterContext) { c.p.switchPane() }},
-		{letter: 'X', text: "the terminal's menu", icon: "terminal", off: func(c *letterContext) bool {
+		{id: uiid.ID("commands.terminalMenu"), letter: 'X', text: "the terminal's menu", icon: "terminal", off: func(c *letterContext) bool {
 			tab, ok := c.pane.tab()
 			return !ok || tab.Kind != api.TerminalTab
 		}, run: func(c *letterContext) {
@@ -184,7 +180,7 @@ func letterRows(c *letterContext, items []letterItem, path string, on func(lette
 	for _, one := range items {
 		one := one
 		at := path + " then " + string(one.letter)
-		row := &widgets.MenuItem{Text: "&" + string(one.letter) + "  " + one.text, Disabled: !on(one)}
+		row := uiid.Item(one.id, &widgets.MenuItem{Text: "&" + string(one.letter) + "  " + one.text, Disabled: !on(one)})
 		if one.icon != "" {
 			row.Icon = toolIcon(one.icon)
 		}
@@ -234,7 +230,9 @@ func (thisRef *panesUI) showLetters(menu letterMenu, id string, at *paint2d.Poin
 			point := thisRef.menuPoint(id)
 			at = &point
 		}
-		thisRef.showLetterRows(*at, rows)
+		if shown := thisRef.showLetterRows(*at, rows); shown != nil {
+			shown.SetName(menu.id)
+		}
 	})
 }
 

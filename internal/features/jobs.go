@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/codemodify/commander-gui/internal/features/model"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	"github.com/codemodify/commander/pkg/mirror"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -80,19 +81,19 @@ func (thisRef *jobs) makeProgress() {
 		row.AddFlex(progress, 1)
 		return row
 	}
-	background := widgets.NewButton("Background", func() {
+	background := uiid.Named("opProgress.background", widgets.NewButton("Background", func() {
 		thisRef.following = ""
 		thisRef.progress.close()
-	})
-	cancel := widgets.NewButton("Cancel", func() {
+	}))
+	cancel := uiid.Named("opProgress.cancel", widgets.NewButton("Cancel", func() {
 		if thisRef.following != "" {
 			thisRef.control(thisRef.following, "cancel")
 		}
-	})
+	}))
 	buttons := widgets.NewRow(widgets.NewStretch(), background, cancel).WithGap(8)
 	body := widgets.NewColumn(thisRef.file, bar("Total", thisRef.total, thisRef.totalPct), bar("File", thisRef.current, thisRef.curPct),
 		thisRef.meta, widgets.NewHeightBox(72, thisRef.messages), buttons).WithGap(8).WithPad(4)
-	thisRef.progress = thisRef.features.newDialog("Working…", body, 480)
+	thisRef.progress = thisRef.features.newDialog(uiid.ID("opProgress"), "Working…", body, 480)
 	thisRef.progress.onClose = func() { thisRef.following = "" }
 }
 
@@ -189,8 +190,8 @@ func (thisRef *jobs) notice(whole bool) {
 // --- the operations queue ---
 
 func (thisRef *jobs) makeQueue() {
-	thisRef.rows = widgets.NewColumn().WithGap(0)
-	thisRef.runAll = widgets.NewButton("Run all", thisRef.startAll)
+	thisRef.rows = uiid.Named("opsQueue.jobs", widgets.NewColumn().WithGap(0))
+	thisRef.runAll = uiid.Named("opsQueue.runAll", widgets.NewButton("Run all", thisRef.startAll))
 	thisRef.runAll.Icon = icon("play")
 	thisRef.runAll.Primary = true
 	thisRef.runAll.Tip = "Run all queued (Alt+R)"
@@ -207,7 +208,7 @@ func (thisRef *jobs) makeQueue() {
 		}
 		return false
 	})
-	thisRef.queue = thisRef.features.newDialog("Ops Queue", body, 640)
+	thisRef.queue = thisRef.features.newDialog(uiid.ID("opsQueue"), "Ops Queue", body, 640)
 }
 
 // showQueue is ShowJobs (F9).
@@ -302,20 +303,20 @@ func (thisRef *jobs) row(state *api.Snapshot, job api.Job) widget.Component {
 	var pause widget.Component = widgets.NewSpacerSize(24, 1)
 	switch {
 	case job.Phase == api.Running:
-		pause = iconButton("pause", "Pause", func() { thisRef.control(job.ID, "pause") })
+		pause = uiid.Named("opsQueue.pause", iconButton("pause", "Pause", func() { thisRef.control(job.ID, "pause") }))
 	case job.Phase == api.Paused || job.Resumable:
-		pause = iconButton("play", "Resume", func() { thisRef.control(job.ID, "resume") })
+		pause = uiid.Named("opsQueue.resume", iconButton("play", "Resume", func() { thisRef.control(job.ID, "resume") }))
 	}
 	var run *widgets.IconButton
 	if model.Active(job) || job.Phase == api.Paused {
-		run = iconButton("info", "Details", func() { thisRef.follow(job.ID) })
+		run = uiid.Named("opsQueue.details", iconButton("info", "Details", func() { thisRef.follow(job.ID) }))
 	} else {
-		run = iconButton("play", "Run", func() { thisRef.control(job.ID, "start") })
+		run = uiid.Named("opsQueue.run", iconButton("play", "Run", func() { thisRef.control(job.ID, "start") }))
 		run.SetEnabled(job.Phase == api.Queued)
 	}
-	remove := iconButton("trash", "Cancel", func() { thisRef.control(job.ID, "cancel") })
+	remove := uiid.Named("opsQueue.cancel", iconButton("trash", "Cancel", func() { thisRef.control(job.ID, "cancel") }))
 	if model.Ended(job) {
-		remove = iconButton("trash", "Remove", func() { thisRef.control(job.ID, "forget") })
+		remove = uiid.Named("opsQueue.remove", iconButton("trash", "Remove", func() { thisRef.control(job.ID, "forget") }))
 	}
 	kind := widgets.NewIconLabel(icon(model.KindIcon(job.Kind)), "")
 	row := widgets.NewRow(kind, text, widgets.NewWidthBox(110, phaseLabel), pause, run, remove, widgets.NewWidthBox(70, dim(model.KindLabel(job)))).

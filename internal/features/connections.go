@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/codemodify/commander-gui/internal/features/model"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/widget"
@@ -159,24 +160,26 @@ func (thisRef *connections) menu(pane string, sources []api.SourceDescription, h
 		here = &place
 	}
 	items := []*widgets.MenuItem{
-		withSubmenu(widgets.ItemIcon(icon("disks"), "This PC", nil), thisRef.volumeItems(pane, volumes)),
-		withSubmenu(widgets.ItemIcon(icon("ssh"), "SSH", nil), thisRef.hostItems(pane, hosts, sftp)),
+		uiid.Item("connections.thisPC", withSubmenu(widgets.ItemIcon(icon("disks"), "This PC", nil), thisRef.volumeItems(pane, volumes))),
+		uiid.Item("connections.ssh", withSubmenu(widgets.ItemIcon(icon("ssh"), "SSH", nil), thisRef.hostItems(pane, hosts, sftp))),
 		widgets.Sep(),
-		widgets.ItemIcon(icon("terminal"), "Local Terminal", func() {
+		uiid.Item("connections.localTerminal", widgets.ItemIcon(icon("terminal"), "Local Terminal", func() {
 			if f.a.Hooks.OpenTerminal != nil {
 				f.a.Hooks.OpenTerminal(pane, here, "")
 			}
-		}),
+		})),
 		widgets.Sep(),
 	}
 	for _, source := range remote {
-		item := widgets.ItemIcon(sourceIcon(source), source.Title, nil)
+		item := uiid.Item("connections.entry", widgets.ItemIcon(sourceIcon(source), source.Title, nil))
 		items = append(items, withSubmenu(item, thisRef.sourceItems(pane, source)))
 	}
 	if len(remote) == 0 {
 		items = append(items, disabled("(no source plugins)"))
 	}
-	widgets.ShowContextMenu(content, thisRef.anchor(pane), items...)
+	if menu := widgets.ShowContextMenu(content, thisRef.anchor(pane), items...); menu != nil {
+		menu.SetName(uiid.ID("connections"))
+	}
 }
 
 // anchor is where the menu opens: the pane's top left, under its tabs
@@ -223,7 +226,7 @@ func (thisRef *connections) volumeItems(pane string, volumes []api.Volume) []*wi
 			text += "    " + volume.Place.Path
 		}
 		place := volume.Place
-		items = append(items, widgets.Item(text, func() { thisRef.open(pane, place) }))
+		items = append(items, uiid.Item("connections.volume", widgets.Item(text, func() { thisRef.open(pane, place) })))
 	}
 	return items
 }
@@ -238,16 +241,16 @@ func (thisRef *connections) hostItems(pane string, hosts []api.Host, sftp bool) 
 	// button ("int") a terminal there in a new tab
 	for _, host := range hosts {
 		host := host
-		row := widgets.Item(host.Alias, nil)
+		row := uiid.Item("connections.host", widgets.Item(host.Alias, nil))
 		row.Subtitle = strings.Trim(host.User+"@"+host.HostName, "@")
 		if sftp {
 			row.OnClick = func() { thisRef.openHost(pane, host) }
 		}
-		row.Action = &widgets.MenuAction{Icon: icon("play"), Tip: "Open in internal terminal (new tab)", OnClick: func() {
+		row.Action = uiid.Action("connections.internalTerminal", &widgets.MenuAction{Icon: icon("play"), Text: "int", Tip: "Open in internal terminal (new tab)", OnClick: func() {
 			if f.a.Hooks.OpenTerminal != nil {
 				f.a.Hooks.OpenTerminal(pane, nil, host.Alias)
 			}
-		}}
+		}})
 		items = append(items, row)
 	}
 	return items
@@ -270,11 +273,15 @@ func (thisRef *connections) sourceItems(pane string, source api.SourceDescriptio
 		if name == "" {
 			name = model.NameOf(connection.Location)
 		}
-		items = append(items, withSubmenu(widgets.Item(name+"    "+connection.Location, nil), []*widgets.MenuItem{
-			widgets.ItemIcon(icon("folder"), "Open", func() { thisRef.openConnection(pane, connection) }),
-			widgets.ItemIcon(icon("form-edit"), "Edit…", func() { thisRef.edit(pane, source, connection.ID) }),
-			widgets.ItemIcon(icon("trash"), "Remove", func() { thisRef.remove(connection) }),
-		}))
+		// as the web's: the row opens it, its own two buttons edit and
+		// remove it
+		row := uiid.Item("connectionSource.entry", widgets.Item(name, func() { thisRef.openConnection(pane, connection) }))
+		row.Subtitle = connection.Location
+		row.Actions = []*widgets.MenuAction{
+			uiid.Action("connections.edit", &widgets.MenuAction{Icon: icon("form-edit"), Tip: "Edit", OnClick: func() { thisRef.edit(pane, source, connection.ID) }}),
+			uiid.Action("connections.remove", &widgets.MenuAction{Icon: icon("trash"), Tip: "Remove", OnClick: func() { thisRef.remove(connection) }}),
+		}
+		items = append(items, row)
 	}
 	found := []api.Connection{}
 	for _, target := range source.Targets {
@@ -294,12 +301,12 @@ func (thisRef *connections) sourceItems(pane string, source api.SourceDescriptio
 			if name == "" {
 				name = model.NameOf(target.Location)
 			}
-			items = append(items, widgets.Item(name+"    "+target.Location, func() { thisRef.openNew(pane, target) }))
+			items = append(items, uiid.Item("connectionSource.entry", widgets.Item(name+"    "+target.Location, func() { thisRef.openNew(pane, target) })))
 		}
 	}
 	if len(items) > 0 {
 		items = append(items, widgets.Sep())
 	}
-	items = append(items, widgets.ItemIcon(icon("file-new"), "New connection…", func() { thisRef.edit(pane, source, "") }))
+	items = append(items, uiid.Item("connectionSource.newConnection", widgets.ItemIcon(icon("file-new"), "New connection…", func() { thisRef.edit(pane, source, "") })))
 	return items
 }

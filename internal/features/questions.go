@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/codemodify/commander-gui/internal/features/model"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	"github.com/codemodify/commander/pkg/mirror"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -155,7 +156,7 @@ func (thisRef *questions) showConflict(question api.Question) {
 	view := model.ViewOf(question)
 	body := widgets.NewMonoTextView(view.Body, "")
 	body.Wrap = false
-	rename := widgets.NewTextField(view.Initial, "the new name", nil)
+	rename := uiid.Named("overwrite.renameTo", widgets.NewTextField(view.Initial, "the new name", nil))
 	rename.SetVisible(false)
 	answer := func(choice string) func() {
 		return func() {
@@ -177,19 +178,20 @@ func (thisRef *questions) showConflict(question api.Question) {
 		}
 	}
 	rename.OnSubmit = func(string) { answer(model.Rename)() }
-	overwrite := widgets.NewButton("Overwrite", answer(model.Overwrite))
+	overwrite := uiid.Named("overwrite.overwrite", widgets.NewButton("Overwrite", answer(model.Overwrite)))
 	overwrite.Primary = true
-	first := widgets.NewRow(overwrite, widgets.NewButton("Overwrite all", answer(model.OverwriteAll)),
-		widgets.NewButton("Rename…", answer(model.Rename))).WithGap(8)
-	second := widgets.NewRow(widgets.NewButton("Skip", answer(model.Skip)), widgets.NewButton("Skip all", answer(model.SkipAll)),
-		widgets.NewStretch(), widgets.NewButton("Cancel", answer(model.Cancel))).WithGap(8)
+	first := widgets.NewRow(overwrite, uiid.Named("overwrite.overwriteAll", widgets.NewButton("Overwrite all", answer(model.OverwriteAll))),
+		uiid.Named("overwrite.rename", widgets.NewButton("Rename…", answer(model.Rename)))).WithGap(8)
+	second := widgets.NewRow(uiid.Named("overwrite.skip", widgets.NewButton("Skip", answer(model.Skip))),
+		uiid.Named("overwrite.skipAll", widgets.NewButton("Skip all", answer(model.SkipAll))),
+		widgets.NewStretch(), uiid.Named("overwrite.cancel", widgets.NewButton("Cancel", answer(model.Cancel)))).WithGap(8)
 	column := widgets.NewColumn(widgets.NewHeightBox(160, body), rename)
 	if extra := linkAndCode(thisRef.features, view); extra != nil {
 		column.Add(extra)
 	}
 	column.Add(first)
 	column.Add(second)
-	d := thisRef.features.newDialog(view.Title, column.WithGap(10).WithPad(4), 520)
+	d := thisRef.features.newDialog(uiid.ID("overwrite"), view.Title, column.WithGap(10).WithPad(4), 520)
 	thisRef.present(question, d, overwrite)
 }
 
@@ -203,7 +205,7 @@ func (thisRef *questions) showAsk(question api.Question) {
 		column.Add(extra)
 	}
 	var field *widgets.TextField
-	ok := widgets.NewButton(view.OK, nil)
+	ok := uiid.Named("question.ok", widgets.NewButton(view.OK, nil))
 	ok.Primary = true
 	submit := func() {
 		typed := ""
@@ -215,17 +217,17 @@ func (thisRef *questions) showAsk(question api.Question) {
 	}
 	ok.OnClick = submit
 	if view.Field != model.FieldNone {
-		field = widgets.NewTextField(view.Initial, "", nil)
+		field = uiid.Named("question.answer", widgets.NewTextField(view.Initial, "", nil))
 		field.Password = view.Field == model.FieldSecret
 		field.OnSubmit = func(string) { submit() }
 		column.Add(field)
 	}
-	cancel := widgets.NewButton(view.Cancel, func() {
+	cancel := uiid.Named("question.cancel", widgets.NewButton(view.Cancel, func() {
 		given := model.AskAnswer(question, false, "")
 		thisRef.settle(&given)
-	})
+	}))
 	column.Add(widgets.NewRow(widgets.NewStretch(), ok, cancel).WithGap(8))
-	d := thisRef.features.newDialog(view.Title, column, 400)
+	d := thisRef.features.newDialog(uiid.ID("question"), view.Title, column, 400)
 	var focus widget.Component = ok
 	if field != nil {
 		focus = field
@@ -250,10 +252,10 @@ func linkAndCode(f *features, view model.QuestionView) widget.Component {
 	if view.Code != "" {
 		code := widgets.NewMonoTextField(view.Code, "", nil)
 		code.ReadOnly = true
-		copyButton := iconButton("copy", "Copy the code", func() {
+		copyButton := uiid.Named("question.copyCode", iconButton("copy", "Copy the code", func() {
 			platform.ClipboardSet(view.Code)
 			f.toast("Code copied", false)
-		})
+		}))
 		row := widgets.NewRow(dim("Code:"), code, copyButton).WithGap(6).WithAlign(layout.AlignCenter)
 		row.AddFlex(code, 1)
 		column.Add(row)

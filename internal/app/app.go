@@ -135,7 +135,9 @@ func (thisRef *Progress) Listen(listener func()) (stop func()) {
 // compare, download, help, settings... The features add them before the
 // panes build the window.
 type HeaderAction struct {
-	ID      string
+	ID string
+	// UI is its ID in commander's UI contract ("header.notes", uiid).
+	UI      string
 	Icon    string // a pkg/icons name
 	Tooltip string
 	Run     func()

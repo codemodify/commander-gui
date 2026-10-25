@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/widget"
@@ -18,30 +19,30 @@ import (
 
 // failed shows an error a call returned.
 func (thisRef *panesUI) failed(what string, err error) {
-	widgets.Info(thisRef.root, "Info", fmt.Sprintf("%s: %v", what, err), nil)
+	uiid.Box(widgets.Info(thisRef.root, "Info", fmt.Sprintf("%s: %v", what, err), nil), "info", "", "info.ok", "")
 }
 
 // info shows a message.
 func (thisRef *panesUI) info(message string) {
-	widgets.Info(thisRef.root, "Info", message, nil)
+	uiid.Box(widgets.Info(thisRef.root, "Info", message, nil), "info", "", "info.ok", "")
 }
 
 // confirm asks a yes or no question; yes runs on yes.
 func (thisRef *panesUI) confirm(message string, yes func()) {
-	widgets.Confirm(thisRef.root, "Confirm", message, func(ok bool) {
+	uiid.Box(widgets.Confirm(thisRef.root, "Confirm", message, func(ok bool) {
 		if ok {
 			yes()
 		}
-	})
+	}), "confirm", "", "confirm.ok", "confirm.cancel")
 }
 
 // input asks for a line of text: done gets it trimmed, never empty.
 func (thisRef *panesUI) input(title, initial, accept string, done func(string)) {
-	box := widgets.PromptFor(thisRef.root, title, "", widgets.MessageBoxInput{Text: initial, Required: true, AcceptLabel: accept}, func(text string, ok bool) {
+	box := uiid.Box(widgets.PromptFor(thisRef.root, title, "", widgets.MessageBoxInput{Text: initial, Required: true, AcceptLabel: accept}, func(text string, ok bool) {
 		if text = strings.TrimSpace(text); ok && text != "" {
 			done(text)
 		}
-	})
+	}), "input", "input.text", "input.ok", "input.cancel")
 	// a name's base selected, its extension not, as file managers do
 	if field := box.Field(); field != nil {
 		if dot := strings.LastIndex(initial, "."); dot > 0 {
@@ -50,12 +51,13 @@ func (thisRef *panesUI) input(title, initial, accept string, done func(string)) 
 	}
 }
 
-// card shows a modal card: a titled panel holding body over its buttons.
-func (thisRef *panesUI) card(title string, body widget.Component, buttons ...widget.Component) (*widgets.Panel, *widgets.Overlay) {
+// card shows a modal card: a titled panel holding body over its buttons,
+// the dialog the contract names id (its overlay named so).
+func (thisRef *panesUI) card(id, title string, body widget.Component, buttons ...widget.Component) (*widgets.Panel, *widgets.Overlay) {
 	panel := widgets.NewPanel(title, widgets.DialogContent(body, buttons...))
 	panel.Window = true
 	panel.Raised = true
-	overlay := widgets.NewOverlay(panel)
+	overlay := uiid.Named(id, widgets.NewOverlay(panel))
 	overlay.Modal = true
 	overlay.MinCardW = 480
 	panel.OnClose = func() { widget.DismissOverlay(panel) }
@@ -107,7 +109,7 @@ func (thisRef *panesUI) confirmOp(kind api.JobKind, what, destination string, do
 		wrap := widgets.NewWrap(boxes...)
 		customRow := widgets.NewRow(widgets.NewLabel("Custom:"), custom).WithGap(6)
 		customRow.AddFlex(custom, 1)
-		exclude := widgets.NewPanel("Exclude", wrap, customRow)
+		exclude := uiid.Named("opConfirm.excludes", widgets.NewPanel("Exclude", wrap, customRow))
 		body.Add(exclude)
 	}
 	var panel *widgets.Panel
@@ -127,12 +129,12 @@ func (thisRef *panesUI) confirmOp(kind api.JobKind, what, destination string, do
 		widget.DismissOverlay(panel)
 		done(answer)
 	}
-	do := widgets.NewButton(Verb, func() { finish(false) })
+	do := uiid.Named("opConfirm.ok", widgets.NewButton(Verb, func() { finish(false) }))
 	do.Primary = true
-	queue := widgets.NewButton(Verb+" Q", func() { finish(true) })
-	cancel := widgets.NewButton("Cancel", func() { widget.DismissOverlay(panel) })
+	queue := uiid.Named("opConfirm.queue", widgets.NewButton(Verb+" Q", func() { finish(true) }))
+	cancel := uiid.Named("opConfirm.cancel", widgets.NewButton("Cancel", func() { widget.DismissOverlay(panel) }))
 	var overlay *widgets.Overlay
-	panel, overlay = thisRef.card("Confirm", body, queue, cancel, do)
+	panel, overlay = thisRef.card(uiid.ID("opConfirm"), "Confirm", body, queue, cancel, do)
 	overlay.InitialFocus = do
 	do.RequestFocus()
 }
@@ -149,17 +151,17 @@ func (thisRef *panesUI) confirmDrop(message string, done func(kind api.JobKind, 
 			done(kind, queue)
 		}
 	}
-	copyButton := widgets.NewButton("Copy", answer(api.CopyJob, false))
+	copyButton := uiid.Named("drop.copy", widgets.NewButton("Copy", answer(api.CopyJob, false)))
 	copyButton.Primary = true
 	buttons := []widget.Component{
-		widgets.NewButton("Move", answer(api.MoveJob, false)),
-		widgets.NewButton("Move Q", answer(api.MoveJob, true)),
-		widgets.NewButton("Copy Q", answer(api.CopyJob, true)),
-		widgets.NewButton("Cancel", func() { widget.DismissOverlay(panel) }),
+		uiid.Named("drop.move", widgets.NewButton("Move", answer(api.MoveJob, false))),
+		uiid.Named("drop.moveQueue", widgets.NewButton("Move Q", answer(api.MoveJob, true))),
+		uiid.Named("drop.copyQueue", widgets.NewButton("Copy Q", answer(api.CopyJob, true))),
+		uiid.Named("drop.cancel", widgets.NewButton("Cancel", func() { widget.DismissOverlay(panel) })),
 		copyButton,
 	}
 	var overlay *widgets.Overlay
-	panel, overlay = thisRef.card("Drop", text, buttons...)
+	panel, overlay = thisRef.card(uiid.ID("drop"), "Drop", text, buttons...)
 	overlay.InitialFocus = copyButton
 	copyButton.RequestFocus()
 }
@@ -201,7 +203,7 @@ func (thisRef *panesUI) properties(paneID string, items []*Item) {
 	var panel *widgets.Panel
 	closeButton := widgets.NewButton("Close", func() { widget.DismissOverlay(panel) })
 	closeButton.Primary = true
-	panel, _ = thisRef.card("Properties", text, closeButton)
+	panel, _ = thisRef.card(uiid.ID("properties"), "Properties", text, closeButton)
 	a := thisRef.a
 	for i, one := range all {
 		var stat api.Entry

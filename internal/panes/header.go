@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
@@ -27,11 +28,11 @@ type bars struct {
 
 func (thisRef *panesUI) buildHeader() widget.Component {
 	a := thisRef.a
-	thisRef.bars.stashLabel = widgets.NewIconLabel(toolIcon("stash"), "STASH")
+	thisRef.bars.stashLabel = uiid.Named("stash.label", widgets.NewIconLabel(toolIcon("stash"), "STASH"))
 	thisRef.bars.stashLabel.Mono = true
 	thisRef.bars.stashLabel.Bold = true
 	thisRef.stash = newStash(thisRef)
-	status := widgets.NewStatusDot(widgets.ToneDanger, "Connecting…")
+	status := uiid.Named("header.status", widgets.NewStatusDot(widgets.ToneDanger, "Connecting…"))
 	status.Size = 12
 	thisRef.bars.connection = status
 	var items []*widgets.ToolItem
@@ -41,7 +42,7 @@ func (thisRef *panesUI) buildHeader() widget.Component {
 			items = append(items, widgets.ToolWidget(status))
 			placed = true
 		}
-		items = append(items, tool(action.Icon, action.Tooltip, action.Run))
+		items = append(items, uiid.Tool(action.UI, tool(action.Icon, action.Tooltip, action.Run)))
 	}
 	if !placed {
 		items = append(items, widgets.ToolWidget(status))
@@ -67,29 +68,29 @@ func (thisRef *panesUI) buildFooter() widget.Component {
 		made.SetWantsFocus(false)
 		return made
 	}
-	thisRef.bars.jobs = widgets.NewStatusDot(widgets.ToneMuted, "No operations running")
-	thisRef.bars.syncs = widgets.NewStatusDot(widgets.ToneMuted, "No sync job running")
-	thisRef.bars.opsQ = shortcut("F9", "Ops Q", func() {
+	thisRef.bars.jobs = uiid.Named("footer.opsDot", widgets.NewStatusDot(widgets.ToneMuted, "No operations running"))
+	thisRef.bars.syncs = uiid.Named("footer.syncDot", widgets.NewStatusDot(widgets.ToneMuted, "No sync job running"))
+	thisRef.bars.opsQ = uiid.Named("footer.F9", shortcut("F9", "Ops Q", func() {
 		if a.Hooks.ShowJobs != nil {
 			a.Hooks.ShowJobs()
 		}
-	})
+	}))
 	content := widgets.NewRow(
-		shortcut("F1", "Props", func() { thisRef.properties(active(), nil) }),
-		shortcut("F2", "Rename", func() { thisRef.rename(active(), nil) }),
-		shortcut("F3", "View", func() { thisRef.view(active()) }),
-		shortcut("F4", "Edit", func() { thisRef.edit(active()) }),
-		shortcut("F5", "Copy", func() { thisRef.transfer(active(), api.CopyJob) }),
-		shortcut("F6", "Move", func() { thisRef.transfer(active(), api.MoveJob) }),
-		shortcut("F7", "MkDir", func() { thisRef.make(active(), true) }),
-		shortcut("F8", "Delete", func() { thisRef.remove(active(), thisRef.panes[active()].targets(), false) }),
+		uiid.Named("footer.F1", shortcut("F1", "Props", func() { thisRef.properties(active(), nil) })),
+		uiid.Named("footer.F2", shortcut("F2", "Rename", func() { thisRef.rename(active(), nil) })),
+		uiid.Named("footer.F3", shortcut("F3", "View", func() { thisRef.view(active()) })),
+		uiid.Named("footer.F4", shortcut("F4", "Edit", func() { thisRef.edit(active()) })),
+		uiid.Named("footer.F5", shortcut("F5", "Copy", func() { thisRef.transfer(active(), api.CopyJob) })),
+		uiid.Named("footer.F6", shortcut("F6", "Move", func() { thisRef.transfer(active(), api.MoveJob) })),
+		uiid.Named("footer.F7", shortcut("F7", "MkDir", func() { thisRef.make(active(), true) })),
+		uiid.Named("footer.F8", shortcut("F8", "Delete", func() { thisRef.remove(active(), thisRef.panes[active()].targets(), false) })),
 		widgets.NewStretch(),
 		thisRef.bars.jobs, thisRef.bars.opsQ,
-		thisRef.bars.syncs, shortcut("F10", "Sync Jobs", func() {
+		thisRef.bars.syncs, uiid.Named("footer.F10", shortcut("F10", "Sync Jobs", func() {
 			if a.Hooks.ShowPairings != nil {
 				a.Hooks.ShowPairings()
 			}
-		}),
+		})),
 	).WithGap(4).WithPadding(10, 3, 10, 4).WithAlign(layout.AlignCenter)
 	thisRef.bars.footer = widgets.NewBox(widgets.BackgroundNone, content).WithRules(style.EdgeTop)
 	return thisRef.bars.footer
@@ -161,7 +162,8 @@ type stash struct {
 
 func newStash(p *panesUI) *stash {
 	made := &stash{p: p, folders: map[string]bool{}}
-	made.bar = widgets.NewChipBar("drop files/folders here…")
+	// a chip is a stashed place; its × takes it out
+	made.bar = uiid.Part("stash.remove", uiid.Part("stash.chip", widgets.NewChipBar("drop files/folders here…")))
 	made.bar.Framed = true
 	made.bar.SetAccessibleName("Stash")
 	made.bar.OnRemove = func(i int) {

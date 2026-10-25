@@ -3,6 +3,7 @@ package features
 import (
 	"time"
 
+	"github.com/codemodify/commander-gui/internal/uiid"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/widget"
 )
@@ -19,14 +20,15 @@ type dialog struct {
 	onClose  func()
 }
 
-// newDialog makes a dialog round body, at least minWidth wide (1x pixels).
-func (thisRef *features) newDialog(title string, body widget.Component, minWidth float32) *dialog {
+// newDialog makes a dialog round body, at least minWidth wide (1x pixels),
+// the dialog the contract names id (its overlay named so).
+func (thisRef *features) newDialog(id, title string, body widget.Component, minWidth float32) *dialog {
 	d := &dialog{features: thisRef}
 	d.panel = widgets.NewPanel(title, body)
 	d.panel.Window = true
 	d.panel.Raised = true
 	d.panel.OnClose = d.close
-	d.overlay = widgets.NewOverlay(d.panel)
+	d.overlay = uiid.Named(id, widgets.NewOverlay(d.panel))
 	d.overlay.Modal = true
 	d.overlay.MinCardW = minWidth
 	d.overlay.OnClose = func() {
@@ -92,7 +94,7 @@ func (thisRef *features) content() widget.Component {
 // info tells the person something, until they close it.
 func (thisRef *features) info(message string) {
 	if content := thisRef.content(); content != nil {
-		widgets.Info(content, "commander", message, nil)
+		uiid.Box(widgets.Info(content, "commander", message, nil), "info", "", "info.ok", "")
 	}
 }
 
@@ -106,11 +108,11 @@ func (thisRef *features) failed(what string, err error) {
 // confirm asks a yes or no question; yes runs on OK.
 func (thisRef *features) confirm(message string, yes func()) {
 	if content := thisRef.content(); content != nil {
-		widgets.Confirm(content, "Confirm", message, func(ok bool) {
+		uiid.Box(widgets.Confirm(content, "Confirm", message, func(ok bool) {
 			if ok {
 				yes()
 			}
-		})
+		}), "confirm", "", "confirm.ok", "confirm.cancel")
 	}
 }
 
@@ -120,11 +122,11 @@ func (thisRef *features) input(title, message, initial string, done func(string)
 	if content == nil {
 		return
 	}
-	widgets.PromptFor(content, title, message, widgets.MessageBoxInput{Text: initial, Required: true}, func(text string, ok bool) {
+	uiid.Box(widgets.PromptFor(content, title, message, widgets.MessageBoxInput{Text: initial, Required: true}, func(text string, ok bool) {
 		if ok && text != "" {
 			done(text)
 		}
-	})
+	}), "input", "input.text", "input.ok", "input.cancel")
 }
 
 // toast shows a short note in the window's corner; errors stay longer.

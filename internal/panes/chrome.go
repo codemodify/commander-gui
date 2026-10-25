@@ -1,6 +1,7 @@
 package panes
 
 import (
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
@@ -62,21 +63,22 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 
 	// the tab row: the tabs, then all tabs (while they overflow), new tab,
 	// connections, bookmarks
-	thisRef.tabs = widgets.NewBrowserTabs()
+	// a tab's close mark and its pin are the strip's to draw
+	thisRef.tabs = uiid.Part("tab.pinned", uiid.Part("tab.close", widgets.NewBrowserTabs()))
 	thisRef.wireTabs()
-	overflow := tool("list", "All tabs", nil)
+	overflow := uiid.Tool("tabRow.allTabs", tool("list", "All tabs", nil))
 	thisRef.allTabs = widgets.NewToolBar(overflow)
 	thisRef.allTabs.Floating = true
-	newTab := tool("tab-new", "New Tab", func() { p.activate(id); p.newTab(id, nil) })
+	newTab := uiid.Tool("tabRow.newTab", tool("tab-new", "New Tab", func() { p.activate(id); p.newTab(id, nil) }))
 	newTab.OnContext = func(at paint2d.Point) { p.activate(id); p.newTabMenu(id, at) }
-	connections := tool("globe", "Connections Manager", func() {
+	connections := uiid.Tool("tabRow.connections", tool("globe", "Connections Manager", func() {
 		p.activate(id)
 		if p.a.Hooks.ShowConnections != nil {
 			p.a.Hooks.ShowConnections(id)
 		}
-	})
+	}))
 	var tabTools *widgets.ToolBar
-	bookmarks := tool("bookmarks", "Bookmarks", nil)
+	bookmarks := uiid.Tool("tabRow.bookmarks", tool("bookmarks", "Bookmarks", nil))
 	bookmarks.OnClick = func() { p.activate(id); p.bookmarksMenu(id, below(tabTools, 2)) }
 	overflow.OnClick = func() { p.activate(id); p.allTabsMenu(id, thisRef.allTabsAt()) }
 	tabTools = widgets.NewToolBar(newTab, connections, bookmarks)
@@ -89,19 +91,19 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 
 	// the path row: the folder, its end kept in sight; Back and Forward
 	// show their history on a right-click or a press held
-	thisRef.path = widgets.NewLabel("")
+	thisRef.path = uiid.Named("pathRow.path", widgets.NewLabel(""))
 	thisRef.path.Truncate = widgets.TruncateStart
 	thisRef.path.Mono = true
 	thisRef.path.Bold = true
-	thisRef.back = tool("arrow-left", "Back (Alt+Left)", func() { p.back(id) })
-	thisRef.forward = tool("arrow-right", "Forward (Alt+Right)", func() { p.forward(id) })
+	thisRef.back = uiid.Tool("pathRow.back", tool("arrow-left", "Back (Alt+Left)", func() { p.back(id) }))
+	thisRef.forward = uiid.Tool("pathRow.forward", tool("arrow-right", "Forward (Alt+Right)", func() { p.forward(id) }))
 	history := func(forward bool) func(paint2d.Point) {
 		return func(at paint2d.Point) { p.activate(id); p.historyMenu(id, at, forward) }
 	}
 	thisRef.back.OnContext, thisRef.back.OnHold = history(false), history(false)
 	thisRef.forward.OnContext, thisRef.forward.OnHold = history(true), history(true)
-	thisRef.up = tool("arrow-up", "Up (Alt+Up)", func() { p.up(id) })
-	refresh := tool("refresh", "Refresh", func() { p.activate(id); pane.refresh() })
+	thisRef.up = uiid.Tool("pathRow.up", tool("arrow-up", "Up (Alt+Up)", func() { p.up(id) }))
+	refresh := uiid.Tool("pathRow.refresh", tool("refresh", "Refresh", func() { p.activate(id); pane.refresh() }))
 	thisRef.nav = widgets.NewToolBar(thisRef.back, thisRef.forward, thisRef.up, refresh)
 	thisRef.nav.Floating = true
 	pathRow := widgets.NewRow(thisRef.path, thisRef.nav).WithGap(2).WithPadding(12, 1, 4, 1).WithAlign(layout.AlignCenter)
@@ -112,7 +114,7 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	thisRef.toolbarBand = strip(widgets.NewToolBar(), style.EdgeBottom)
 
 	// the filter row and the search row
-	thisRef.filter = widgets.NewTextField("", "filter by name…", nil)
+	thisRef.filter = uiid.Named("filterRow.text", widgets.NewTextField("", "filter by name…", nil))
 	thisRef.filter.OnChange = func(text string) {
 		if view := pane.view(); view != nil && view.Filter != text {
 			view.Filter = text
@@ -123,14 +125,14 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	thisRef.filter.OnEscape = func() { pane.ui.list.RequestFocus() }
 	// Clear filter empties it and leaves the keyboard in it (the web's
 	// #filter-clear-*)
-	thisRef.filterClear = tool("close", "Clear filter", func() {
+	thisRef.filterClear = uiid.Tool("filterRow.clear", tool("close", "Clear filter", func() {
 		if view := pane.view(); view != nil {
 			view.Filter = ""
 			thisRef.filter.SetText("")
 			pane.scheduleArrange()
 		}
 		thisRef.filter.RequestFocus()
-	})
+	}))
 	filterTools := widgets.NewToolBar(thisRef.filterClear)
 	filterTools.Floating = true
 	filterRow := widgets.NewRow(thisRef.filter, filterTools).WithGap(2).WithPadding(4, 2, 2, 1)
@@ -138,7 +140,7 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	thisRef.filterBand = strip(filterRow, style.EdgeBottom)
 	thisRef.filterBand.SetVisible(false)
 
-	thisRef.search = widgets.NewTextField("", "exact name — use * or ? to widen · Enter to apply", nil)
+	thisRef.search = uiid.Named("searchRow.text", widgets.NewTextField("", "exact name — use * or ? to widen · Enter to apply", nil))
 	runSearch := func() {
 		if view := pane.view(); view != nil {
 			view.Search = thisRef.search.Text
@@ -148,8 +150,8 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	}
 	thisRef.search.OnSubmit = func(string) { runSearch() }
 	thisRef.search.OnEscape = func() { pane.ui.list.RequestFocus() }
-	searchGo := tool("search", "Apply search (Enter)", runSearch)
-	thisRef.matchCase = widgets.ToolToggle("Aa", false, func() {
+	searchGo := uiid.Tool("searchRow.go", tool("search", "Apply search (Enter)", runSearch))
+	thisRef.matchCase = uiid.Tool("searchRow.matchCase", widgets.ToolToggle("Aa", false, func() {
 		if view := pane.view(); view != nil {
 			view.SearchCaseSensitive = !view.SearchCaseSensitive
 			thisRef.renderRows()
@@ -157,7 +159,7 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 				pane.startSearch()
 			}
 		}
-	})
+	}))
 	thisRef.matchCase.Tip = "Match case"
 	thisRef.searchTools = widgets.NewToolBar(searchGo, thisRef.matchCase)
 	thisRef.searchTools.Floating = true
@@ -169,7 +171,8 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	// the body: the list (its header the table's) under the cover a
 	// search or a sizing puts up, the terminal's host, the viewer's layer
 	thisRef.list = newFileList(pane)
-	thisRef.busy = widgets.NewBusyOverlay(thisRef.list)
+	// the overlay's Cancel is its own
+	thisRef.busy = uiid.Part("overlay.cancel", widgets.NewBusyOverlay(thisRef.list))
 	thisRef.terminal = widgets.NewStack()
 	thisRef.terminalBand = widgets.NewBox(widgets.BackgroundNone, thisRef.terminal).WithPadding(4, 4, 4, 4)
 	thisRef.terminalBand.SetVisible(false)
@@ -180,6 +183,8 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	thisRef.column = widgets.NewColumn(thisRef.tabBand, thisRef.pathBand, thisRef.toolbarBand, thisRef.filterBand, thisRef.searchBand, body).WithGap(0)
 	thisRef.column.AddFlex(body, 1)
 	thisRef.section = widgets.NewBox(widgets.BackgroundNone, thisRef.column)
+	// where the contract's driver looks for a pane's parts (no contract ID)
+	thisRef.section.SetName("pane." + id)
 	thisRef.paintStrips()
 	return thisRef
 }
@@ -461,45 +466,45 @@ func (thisRef *paneWidgets) renderToolbar(tab api.Tab) {
 	if tab.ShowHidden {
 		hiddenIcon = "eye"
 	}
-	hidden := button(hiddenIcon, "Hidden Files", func() {
+	hidden := uiid.Tool("toolbar.hidden", button(hiddenIcon, "Hidden Files", func() {
 		if current, ok := pane.folderTab(); ok {
 			show := !current.ShowHidden
 			p.apply("Hidden files", api.Command{SetTab: &api.SetTab{Tab: current.ID, ShowHidden: &show}})
 		}
-	})
+	}))
 	hidden.Toggle, hidden.Down = true, tab.ShowHidden
-	filter := button("funnel", "Filter Bar", func() { thisRef.toggleFilter() })
+	filter := uiid.Tool("toolbar.filter", button("funnel", "Filter Bar", func() { thisRef.toggleFilter() }))
 	filter.Toggle, filter.Down = true, view.FilterShown
-	search := button("search", "Search Bar", func() { thisRef.toggleSearch() })
+	search := uiid.Tool("toolbar.search", button("search", "Search Bar", func() { thisRef.toggleSearch() }))
 	search.Toggle, search.Down = true, view.SearchShown
 	var bar *widgets.ToolBar
 	var items []*widgets.ToolItem
 	if p.os == "windows" {
-		items = append(items, button("disks", "List all disks", func() { p.disksMenu(id, below(bar, 0)) }))
+		items = append(items, uiid.Tool("toolbar.disks", button("disks", "List all disks", func() { p.disksMenu(id, below(bar, 0)) })))
 	}
 	items = append(items,
-		button("home", "Home", func() { p.home(id) }),
-		button("info", "Properties", func() { p.properties(id, nil) }),
+		uiid.Tool("toolbar.home", button("home", "Home", func() { p.home(id) })),
+		uiid.Tool("toolbar.properties", button("info", "Properties", func() { p.properties(id, nil) })),
 		widgets.ToolDivider(),
-		write("folder-new", "Create folder", func() { p.make(id, true) }, false),
-		write("file-new", "Create file", func() { p.make(id, false) }, false),
+		uiid.Tool("toolbar.mkdir", write("folder-new", "Create folder", func() { p.make(id, true) }, false)),
+		uiid.Tool("toolbar.newFile", write("file-new", "Create file", func() { p.make(id, false) }, false)),
 		widgets.ToolDivider(),
-		write("trash", "Delete", func() { p.remove(id, pane.targets(), false) }, false),
-		write("clone", "Clone", func() { p.clone(id, pane.targets()) }, false),
-		write("link", "Symbolic Link", func() { p.symlink(id, pane.targets()) }, false),
+		uiid.Tool("toolbar.delete", write("trash", "Delete", func() { p.remove(id, pane.targets(), false) }, false)),
+		uiid.Tool("toolbar.clone", write("clone", "Clone", func() { p.clone(id, pane.targets()) }, false)),
+		uiid.Tool("toolbar.symlink", write("link", "Symbolic Link", func() { p.symlink(id, pane.targets()) }, false)),
 		widgets.ToolDivider(),
-		write("cut", "Cut", func() { p.clipboard(id, true, pane.targets()) }, false),
-		button("copy", "Copy", func() { p.clipboard(id, false, pane.targets()) }),
-		write("paste", "Paste", func() { p.paste(id) }, !pasteable),
+		uiid.Tool("toolbar.cut", write("cut", "Cut", func() { p.clipboard(id, true, pane.targets()) }, false)),
+		uiid.Tool("toolbar.copy", button("copy", "Copy", func() { p.clipboard(id, false, pane.targets()) })),
+		uiid.Tool("toolbar.paste", write("paste", "Paste", func() { p.paste(id) }, !pasteable)),
 		widgets.ToolStretch(),
 		filter, hidden, search,
-		button("terminal", "Open in Terminal", func() {
+		uiid.Tool("toolbar.terminal", button("terminal", "Open in Terminal", func() {
 			if folder, ok := pane.folder(); ok && onDisk(folder) {
 				p.launch("terminal", []api.Place{folder})
 			} else {
 				p.terminalTab(id, nil, false)
 			}
-		}),
+		})),
 	)
 	bar = widgets.NewToolBar(items...)
 	bar.Floating = true

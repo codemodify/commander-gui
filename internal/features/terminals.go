@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/codemodify/commander-gui/internal/features/model"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	"github.com/codemodify/commander/pkg/mirror"
 	terminal "goframework.io/desktop-ui-terminal"
@@ -392,18 +393,20 @@ func (thisRef *terminals) dropMenu(entry *terminalEntry, places []api.Place, at 
 			thisRef.focusEntry(entry)
 		}
 	}
-	upload := widgets.ItemIcon(icon("arrow-up"), "upload file", func() { thisRef.upload(entry, places) })
+	upload := uiid.Item("terminalPlaces.upload", widgets.ItemIcon(icon("arrow-up"), "upload file", func() { thisRef.upload(entry, places) }))
 	if host == "" {
 		upload.Disabled = true
 		upload.Text = "upload file (the terminal is on this machine)"
 	} else {
 		upload.Text = "upload file to " + host
 	}
-	widgets.ShowContextMenu(entry.view, at,
-		widgets.ItemIcon(icon("paste"), "paste name only", paste(model.Base)),
-		widgets.ItemIcon(icon("paste"), "paste full path", paste(func(place api.Place) string { return place.Path })),
+	if menu := widgets.ShowContextMenu(entry.view, at,
+		uiid.Item("terminalPlaces.pasteName", widgets.ItemIcon(icon("paste"), "paste name only", paste(model.Base))),
+		uiid.Item("terminalPlaces.pastePath", widgets.ItemIcon(icon("paste"), "paste full path", paste(func(place api.Place) string { return place.Path }))),
 		upload,
-	)
+	); menu != nil {
+		menu.SetName(uiid.ID("terminalPlaces"))
+	}
 }
 
 // upload copies places into the SSH host's home folder, a dialog up
@@ -419,7 +422,7 @@ func (thisRef *terminals) upload(entry *terminalEntry, places []api.Place) {
 		s = "s"
 	}
 	list := widgets.NewTextView(strings.Join(lines, "\n"), "")
-	d := f.newDialog("Upload", widgets.NewColumn(label(fmt.Sprintf("Transferring %d file%s…", len(places), s)), widgets.NewHeightBox(120, list)).WithGap(8), 420)
+	d := f.newDialog(uiid.ID("upload"), "Upload", widgets.NewColumn(label(fmt.Sprintf("Transferring %d file%s…", len(places), s)), widgets.NewHeightBox(120, list)).WithGap(8), 420)
 	d.show()
 	f.a.Go(func(ctx context.Context) error {
 		_, err := f.a.API.Terminals.Upload(ctx, api.TerminalUpload{Terminal: entry.terminal, Places: places})
@@ -432,19 +435,21 @@ func (thisRef *terminals) upload(entry *terminalEntry, places []api.Place) {
 
 // menu is the terminal's context menu.
 func (thisRef *terminals) menu(entry *terminalEntry, at paint2d.Point) {
-	copyItem := widgets.ItemIcon(icon("copy"), "copy", func() { entry.view.Run(terminal.CommandCopy) })
+	copyItem := uiid.Item("terminal.copy", widgets.ItemIcon(icon("copy"), "copy", func() { entry.view.Run(terminal.CommandCopy) }))
 	copyItem.Disabled = entry.view.SelectedText() == ""
-	pasteItem := widgets.ItemIcon(icon("paste"), "paste", func() { entry.view.Run(terminal.CommandPaste) })
+	pasteItem := uiid.Item("terminal.paste", widgets.ItemIcon(icon("paste"), "paste", func() { entry.view.Run(terminal.CommandPaste) }))
 	pasteItem.Disabled = entry.exited
 	// from the keyboard too (Ctrl+Shift+F then X): its picks wait for
 	// their letters' characters (app.PickLater)
-	widgets.ShowContextMenu(entry.view, at, thisRef.features.a.PickLater([]*widgets.MenuItem{
+	if menu := widgets.ShowContextMenu(entry.view, at, thisRef.features.a.PickLater([]*widgets.MenuItem{
 		copyItem,
 		pasteItem,
 		widgets.Sep(),
-		widgets.ItemIcon(icon("trash"), "clear scrollback", entry.view.ClearScrollback),
-		widgets.ItemIcon(icon("close"), "close terminal", func() { thisRef.close(entry) }),
-	})...)
+		uiid.Item("terminal.clearScrollback", widgets.ItemIcon(icon("trash"), "clear scrollback", entry.view.ClearScrollback)),
+		uiid.Item("terminal.close", widgets.ItemIcon(icon("close"), "close terminal", func() { thisRef.close(entry) })),
+	})...); menu != nil {
+		menu.SetName(uiid.ID("terminal"))
+	}
 }
 
 // menuOf is TerminalMenu: the menu of the terminal a pane shows, at its

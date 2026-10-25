@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/codemodify/commander-gui/internal/features/model"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
@@ -77,7 +78,7 @@ func (thisRef *connections) edit(pane string, source api.SourceDescription, sele
 
 func newConnectionEditor(c *connections) *connectionEditor {
 	e := &connectionEditor{connections: c}
-	e.list = widgets.NewListView(0, func(i int) string {
+	e.list = uiid.Named("connectionEditor.entries", widgets.NewListView(0, func(i int) string {
 		if i < len(e.drafts) {
 			return e.drafts[i].label()
 		}
@@ -87,28 +88,28 @@ func newConnectionEditor(c *connections) *connectionEditor {
 			e.selected = i
 			e.paintForm()
 		}
-	})
-	add := widgets.NewButton("Add new", func() {
+	}))
+	add := uiid.Named("connectionEditor.add", widgets.NewButton("Add new", func() {
 		e.drafts = append(e.drafts, &draft{id: model.NewID(), values: model.ValuesOf(e.source.Form, nil), dirty: true})
 		e.selected = len(e.drafts) - 1
 		e.paint()
-	})
+	}))
 	add.Icon = icon("file-new")
 	left := widgets.NewColumn(e.list, add).WithGap(6)
 	left.AddFlex(e.list, 1)
-	e.form = widgets.NewColumn().WithGap(8)
+	e.form = uiid.Named("connectionEditor.form", widgets.NewColumn().WithGap(8))
 	scroll := widgets.NewScrollView(e.form)
 	split := widgets.NewRow(widgets.NewWidthBox(180, left), scroll).WithGap(10).WithAlign(layout.AlignStretch)
 	split.AddFlex(scroll, 1)
 	e.problem = widgets.NewLabel("")
 	e.problem.Tone = widgets.ToneDanger
-	save := widgets.NewButton("Save", e.save)
+	save := uiid.Named("connectionEditor.save", widgets.NewButton("Save", e.save))
 	save.Primary = true
-	cancel := widgets.NewButton("Cancel", func() { e.dialog.close() })
+	cancel := uiid.Named("connectionEditor.cancel", widgets.NewButton("Cancel", func() { e.dialog.close() }))
 	footer := widgets.NewRow(e.problem, widgets.NewStretch(), save, cancel).WithGap(8).WithAlign(layout.AlignCenter)
 	footer.AddFlex(e.problem, 1)
 	body := widgets.NewColumn(widgets.NewHeightBox(360, split), footer).WithGap(10).WithPad(4)
-	e.dialog = c.features.newDialog("Connections", body, 680)
+	e.dialog = c.features.newDialog(uiid.ID("connectionEditor"), "Connections", body, 680)
 	return e
 }
 
@@ -147,7 +148,7 @@ func (thisRef *connectionEditor) paintForm() {
 		}
 		form.AddRow(title, input)
 	}
-	remove := widgets.NewButton("Delete entry", func() {
+	remove := uiid.Named("connectionEditor.deleteEntry", widgets.NewButton("Delete entry", func() {
 		if d.saved != nil {
 			thisRef.removed = append(thisRef.removed, d.saved.ID)
 		}
@@ -157,7 +158,7 @@ func (thisRef *connectionEditor) paintForm() {
 			thisRef.selected = 0
 		}
 		thisRef.paint()
-	})
+	}))
 	remove.Icon = icon("trash")
 	thisRef.form.Add(form)
 	thisRef.form.Add(widgets.NewRow(remove, widgets.NewStretch()))

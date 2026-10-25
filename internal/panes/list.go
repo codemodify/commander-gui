@@ -115,6 +115,10 @@ func columnIndex(model []columns.Column, id string) int {
 	return -1
 }
 
+// Table is the list's table: what it shows (the contract's scenario
+// driver reads the rows and the cursor from it).
+func (thisRef *fileList) Table() *widgets.TableView { return thisRef.TableView }
+
 func (thisRef *fileList) rowHeight() float32  { return thisRef.RowHeightPx() }
 func (thisRef *fileList) bodyHeight() float32 { return thisRef.BodyHeight() }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/codemodify/commander-gui/internal/app"
 	"github.com/codemodify/commander-gui/internal/features/model"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	"github.com/codemodify/commander/pkg/mirror"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -73,15 +74,15 @@ func (thisRef *pairings) save(pairing api.Pairing, done func(bool)) {
 // show is ShowPairings (F10).
 func (thisRef *pairings) show() {
 	if thisRef.manager == nil {
-		thisRef.cards = widgets.NewColumn().WithGap(8)
-		add := widgets.NewButton("New…", thisRef.newFromPanes)
+		thisRef.cards = uiid.Named("syncJobs.jobs", widgets.NewColumn().WithGap(8))
+		add := uiid.Named("syncJobs.new", widgets.NewButton("New…", thisRef.newFromPanes))
 		add.Icon = icon("sync")
 		add.Primary = true
 		closeButton := widgets.NewButton("Close", func() { thisRef.manager.close() })
 		buttons := widgets.NewRow(dim("Sync the active pane's folder into the other pane's"), widgets.NewStretch(), add, closeButton).
 			WithGap(8).WithAlign(layout.AlignCenter)
 		body := widgets.NewColumn(widgets.NewHeightBox(400, widgets.NewScrollView(thisRef.cards)), buttons).WithGap(10)
-		thisRef.manager = thisRef.features.newDialog("Sync Jobs", body, 620)
+		thisRef.manager = thisRef.features.newDialog(uiid.ID("syncJobs"), "Sync Jobs", body, 620)
 	}
 	thisRef.manager.show()
 	thisRef.paint()
@@ -158,11 +159,11 @@ func (thisRef *pairings) card(pairing api.Pairing) widget.Component {
 	}
 	switch {
 	case running && (job.Phase == api.Running || job.Phase == api.Planning):
-		run = iconButton("pause", "Pause", func() { thisRef.control(job.ID, "pause") })
+		run = uiid.Named("syncJobs.pause", iconButton("pause", "Pause", func() { thisRef.control(job.ID, "pause") }))
 	case running && job.Phase == api.Paused:
-		run = iconButton("play", "Resume", func() { thisRef.control(job.ID, "resume") })
+		run = uiid.Named("syncJobs.resume", iconButton("play", "Resume", func() { thisRef.control(job.ID, "resume") }))
 	default:
-		run = iconButton("play", "Run now", func() {
+		run = uiid.Named("syncJobs.runNow", iconButton("play", "Run now", func() {
 			var id string
 			f.a.Go(func(ctx context.Context) error {
 				var err error
@@ -175,15 +176,15 @@ func (thisRef *pairings) card(pairing api.Pairing) widget.Component {
 				}
 				f.jobs.follow(id)
 			})
-		})
+		}))
 	}
-	edit := iconButton("edit", "Edit", func() { thisRef.edit(&pairing, pairing.Source, pairing.Target, pairing.Name) })
-	remove := iconButton("trash", "Remove", func() {
+	edit := uiid.Named("syncJobs.edit", iconButton("edit", "Edit", func() { thisRef.edit(&pairing, pairing.Source, pairing.Target, pairing.Name) }))
+	remove := uiid.Named("syncJobs.remove", iconButton("trash", "Remove", func() {
 		f.confirm(`remove sync pairing "`+name+`"?`, func() {
 			f.a.Apply(func(err error) { f.failed("remove the sync job", err) }, api.Command{RemovePairing: pairing.ID})
 		})
-	})
-	enabled := widgets.NewSwitch("", !pairing.Disabled, nil)
+	}))
+	enabled := uiid.Named("syncJobs.enabled", widgets.NewSwitch("", !pairing.Disabled, nil))
 	enabled.OnInput = func(on bool) {
 		changed := pairing
 		changed.Disabled = !on
@@ -225,9 +226,9 @@ func (thisRef *pairings) newFromPanes() {
 func (thisRef *pairings) edit(pairing *api.Pairing, source, target api.Place, name string) {
 	f := thisRef.features
 	if thisRef.editor == nil {
-		thisRef.name = widgets.NewTextField("", "", nil)
+		thisRef.name = uiid.Named("syncJob.name", widgets.NewTextField("", "", nil))
 		thisRef.source, thisRef.target = widgets.NewLabel(""), widgets.NewLabel("")
-		thisRef.interval = widgets.NewNumberField(0, 1440, 0, 1, nil)
+		thisRef.interval = uiid.Named("syncJob.interval", widgets.NewNumberField(0, 1440, 0, 1, nil))
 		thisRef.filter = newExcludeFilter(func() map[string]string {
 			if state := f.a.Mirror.State(); state != nil {
 				return state.Settings
@@ -239,13 +240,13 @@ func (thisRef *pairings) edit(pairing *api.Pairing, source, target api.Place, na
 		form.AddRow("Source", thisRef.source)
 		form.AddRow("Destination", thisRef.target)
 		form.AddRow("Every (minutes, 0: by hand)", thisRef.interval)
-		save := widgets.NewButton("Save", thisRef.submit)
+		save := uiid.Named("syncJob.save", widgets.NewButton("Save", thisRef.submit))
 		save.Icon = icon("sync")
 		save.Primary = true
 		cancel := widgets.NewButton("Cancel", func() { thisRef.editor.close() })
 		thisRef.name.OnSubmit = func(string) { thisRef.submit() }
-		body := widgets.NewColumn(form, thisRef.filter.component(), widgets.NewRow(widgets.NewStretch(), save, cancel).WithGap(8)).WithGap(10).WithPad(4)
-		thisRef.editor = f.newDialog("Sync Job", body, 560)
+		body := widgets.NewColumn(form, uiid.Named("syncJob.excludes", thisRef.filter.component()), widgets.NewRow(widgets.NewStretch(), save, cancel).WithGap(8)).WithGap(10).WithPad(4)
+		thisRef.editor = f.newDialog(uiid.ID("syncJob"), "Sync Job", body, 560)
 	}
 	thisRef.draft.id = ""
 	every, excludes := 0, []string(nil)

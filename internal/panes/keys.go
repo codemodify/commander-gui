@@ -4,6 +4,7 @@ import (
 	"unicode"
 
 	"github.com/codemodify/commander-gui/internal/app"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
@@ -317,13 +318,17 @@ func (thisRef *panesUI) escape(id string) {
 
 // quit is F12: once asked, the program ends as the tray's Quit ends it.
 func (thisRef *panesUI) quit() {
-	thisRef.confirm("Quit commander?", func() {
+	// the desktop's and the terminal's own dialog (the web has no F12)
+	uiid.Box(widgets.Confirm(thisRef.root, "Confirm", "Quit commander?", func(ok bool) {
+		if !ok {
+			return
+		}
 		if thisRef.a.Hooks.Quit != nil {
 			thisRef.a.Hooks.Quit()
 			return
 		}
 		thisRef.a.UI.Quit()
-	})
+	}), "quit", "", "", "")
 }
 
 // terminalKey is Hooks.TerminalKey: the keys the panes take with the

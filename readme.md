@@ -26,6 +26,21 @@ default, and connects again whenever the daemon goes and comes back.
   menus, drag and drop
 - `internal/features`: terminals, the quick viewer, jobs and their
   questions, pairings, connections, settings, notes, help, the tray
+- `internal/uiid`: the IDs commander's UI contract names the window's
+  parts by (commander-wui/contract/contract.json)
+- `contract`: the desktop's side of the contract: the coverage test
+  (every button, field, menu, dialog, setting and key of the web's that the
+  desktop can have, by its ID) and the scenario driver commander-wui's
+  runner calls
+
+# the contract
+`go test ./contract/...` checks the coverage (skipped without
+commander-wui beside this repository). The scenarios run from
+commander-wui, headless, against a daemon on a sample home of their own:
+
+```sh
+cd ../commander-wui && node contract/run.ts --ui web,desktop [--only tabs,search] [--port 50341]
+```
 
 # building
 Until goframework v0.0.5 is published, against the workspace at

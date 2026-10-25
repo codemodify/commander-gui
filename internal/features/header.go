@@ -8,6 +8,7 @@ import (
 
 	"github.com/codemodify/commander-gui/internal/app"
 	"github.com/codemodify/commander-gui/internal/features/model"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	"github.com/codemodify/commander/pkg/mirror"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -31,12 +32,12 @@ func (thisRef *features) initHeader() {
 		}
 	})
 	thisRef.a.Header = append(thisRef.a.Header,
-		app.HeaderAction{ID: "notes", Icon: "notes", Tooltip: "Notes", Run: thisRef.notes.show},
-		app.HeaderAction{ID: "compare", Icon: "compare", Tooltip: "Compare files/folders", Run: thisRef.compare},
-		app.HeaderAction{ID: "download", Icon: "download", Tooltip: "Download URL", Run: thisRef.download.show},
-		app.HeaderAction{ID: "help", Icon: "help", Tooltip: "Help", Run: thisRef.help.show},
-		app.HeaderAction{ID: "request-feature", Icon: "megaphone", Tooltip: "Request Feature", Run: thisRef.requestFeature},
-		app.HeaderAction{ID: "settings", Icon: "gear", Tooltip: "Settings", Run: func() {
+		app.HeaderAction{ID: "notes", UI: uiid.ID("header.notes"), Icon: "notes", Tooltip: "Notes", Run: thisRef.notes.show},
+		app.HeaderAction{ID: "compare", UI: uiid.ID("header.compare"), Icon: "compare", Tooltip: "Compare files/folders", Run: thisRef.compare},
+		app.HeaderAction{ID: "download", UI: uiid.ID("header.download"), Icon: "download", Tooltip: "Download URL", Run: thisRef.download.show},
+		app.HeaderAction{ID: "help", UI: uiid.ID("header.help"), Icon: "help", Tooltip: "Help", Run: thisRef.help.show},
+		app.HeaderAction{ID: "request-feature", UI: uiid.ID("header.requestFeature"), Icon: "megaphone", Tooltip: "Request Feature", Run: thisRef.requestFeature},
+		app.HeaderAction{ID: "settings", UI: uiid.ID("header.settings"), Icon: "gear", Tooltip: "Settings", Run: func() {
 			if thisRef.a.Hooks.ShowSettings != nil {
 				thisRef.a.Hooks.ShowSettings()
 			}
@@ -66,7 +67,7 @@ type notes struct {
 func (thisRef *notes) show() {
 	f := thisRef.features
 	if thisRef.dialog == nil {
-		thisRef.text = widgets.NewTextArea("", "Notes for every client of this workspace", nil)
+		thisRef.text = uiid.Named("notes.text", widgets.NewTextArea("", "Notes for every client of this workspace", nil))
 		thisRef.text.Wrap = true
 		thisRef.text.OnInput = func(string) {
 			if thisRef.stop != nil {
@@ -75,10 +76,10 @@ func (thisRef *notes) show() {
 			thisRef.stop = f.a.Window.AfterFunc(400*time.Millisecond, thisRef.flush)
 		}
 		thisRef.status = dim("")
-		closeButton := widgets.NewButton("Close", func() { thisRef.dialog.close() })
+		closeButton := uiid.Named("notes.close", widgets.NewButton("Close", func() { thisRef.dialog.close() }))
 		footer := widgets.NewRow(thisRef.status, widgets.NewStretch(), closeButton).WithGap(8).WithAlign(layout.AlignCenter)
 		body := widgets.NewColumn(widgets.NewHeightBox(360, thisRef.text), footer).WithGap(8)
-		thisRef.dialog = f.newDialog("Notes", body, 560)
+		thisRef.dialog = f.newDialog(uiid.ID("notes"), "Notes", body, 560)
 		thisRef.dialog.onClose = thisRef.flush
 	}
 	notes := ""
@@ -251,14 +252,14 @@ func (thisRef *download) show() {
 			row.AddFlex(url, 1)
 			return widgets.NewPanel(title, row)
 		}
-		thisRef.ftpURL = widgets.NewTextField("", "ftp://host/path/file or ftp://host/dir for mirror", nil)
+		thisRef.ftpURL = uiid.Named("download.ftpUrl", widgets.NewTextField("", "ftp://host/path/file or ftp://host/dir for mirror", nil))
 		thisRef.ftpURL.SetEnabled(false)
-		thisRef.ftpStart = iconButton("download", "Download", nil)
+		thisRef.ftpStart = uiid.Named("download.ftpGo", iconButton("download", "Download", nil))
 		thisRef.ftpStart.SetEnabled(false)
 		thisRef.ftp = widgets.NewTip(ftpOff, group("FTP", thisRef.ftpURL, thisRef.ftpStart))
-		thisRef.url = widgets.NewTextField("", "https://host/path/file", nil)
+		thisRef.url = uiid.Named("download.httpUrl", widgets.NewTextField("", "https://host/path/file", nil))
 		thisRef.url.OnSubmit = func(string) { thisRef.submit() }
-		thisRef.start = iconButton("download", "Download", thisRef.submit)
+		thisRef.start = uiid.Named("download.httpGo", iconButton("download", "Download", thisRef.submit))
 		http := group("HTTP(s)", thisRef.url, thisRef.start)
 		thisRef.target = widgets.NewLabel("")
 		thisRef.target.Bold = true
@@ -269,7 +270,7 @@ func (thisRef *download) show() {
 		cancel := widgets.NewButton("Cancel", func() { thisRef.dialog.close() })
 		footer := widgets.NewRow(thisRef.status, widgets.NewStretch(), cancel).WithGap(8).WithAlign(layout.AlignCenter)
 		footer.AddFlex(thisRef.status, 1)
-		thisRef.dialog = f.newDialog("Download URL", widgets.NewColumn(to, thisRef.ftp, http, footer).WithGap(10).WithPad(4), 560)
+		thisRef.dialog = f.newDialog(uiid.ID("download"), "Download URL", widgets.NewColumn(to, thisRef.ftp, http, footer).WithGap(10).WithPad(4), 560)
 	}
 	thisRef.place = tab.Place
 	thisRef.target.SetText(model.DisplayOf(f.a.Mirror.State(), tab.Place))
@@ -329,15 +330,16 @@ func (thisRef *help) show() {
 			}
 			page.Add(widgets.NewPanel(section.Title, form))
 		}
+		uiid.Named("help.keys", page)
 		closeButton := widgets.NewButton("Close", func() { thisRef.dialog.close() })
 		closeButton.Primary = true
 		// the web's two links: the site in its header, Web 9.0 in its footer
-		thisRef.site = thisRef.features.linkTo("codemodify.github.io/commander", model.Site)
-		thisRef.poweredBy = thisRef.features.linkTo("Web 9.0", model.PoweredBy)
+		thisRef.site = uiid.Named("help.site", thisRef.features.linkTo("codemodify.github.io/commander", model.Site))
+		thisRef.poweredBy = uiid.Named("help.web90", thisRef.features.linkTo("Web 9.0", model.PoweredBy))
 		top := widgets.NewRow(widgets.NewStretch(), thisRef.site)
 		bottom := widgets.NewRow(dim("powered by"), thisRef.poweredBy, widgets.NewStretch(), closeButton).WithGap(4).WithAlign(layout.AlignCenter)
 		body := widgets.NewColumn(top, widgets.NewHeightBoxShare(520, 0.8, widgets.NewScrollView(page)), bottom).WithGap(10)
-		thisRef.dialog = thisRef.features.newDialog("Keyboard shortcuts", body, 560)
+		thisRef.dialog = thisRef.features.newDialog(uiid.ID("help"), "Keyboard shortcuts", body, 560)
 	}
 	thisRef.dialog.show()
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/codemodify/commander-gui/internal/app"
 	"github.com/codemodify/commander-gui/internal/features/model"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	richtext "goframework.io/desktop-ui-richtext"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -111,14 +112,16 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	v.title = widgets.NewLabel("")
 	v.title.Bold = true
 	v.meta = dim("")
-	closeButton := iconButton("close", "Close (Ctrl+Q)", func() { thisRef.close(pane) })
+	closeButton := uiid.Named("quickViewer.close", iconButton("close", "Close (Ctrl+Q)", func() { thisRef.close(pane) }))
 	header := widgets.NewRow(widgets.NewIconLabel(icon("eye"), ""), v.title, v.meta, closeButton).
 		WithGap(8).WithAlign(layout.AlignCenter)
 	header.AddFlex(v.title, 1)
 	v.body = widgets.NewColumn().WithGap(0)
 	column := widgets.NewColumn(widgets.NewPad(4, header), widgets.NewSeparator(), v.body).WithGap(0)
 	column.AddFlex(v.body, 1)
+	// where the contract's driver finds the viewer (no contract ID)
 	v.root = widgets.NewBox(widgets.BackgroundWindow, column)
+	v.root.SetName("quickViewer")
 	thisRef.shown[pane] = v
 	return v
 }
@@ -189,7 +192,7 @@ func (thisRef *viewer) show(pane string, place api.Place) {
 			v.host = host
 		} else {
 			if v.dialog == nil {
-				v.dialog = f.newDialog("Quick view", widgets.NewWidthBox(760, widgets.NewHeightBox(520, v.root)), 560)
+				v.dialog = f.newDialog("quickViewer", "Quick view", widgets.NewWidthBox(760, widgets.NewHeightBox(520, v.root)), 560)
 				v.dialog.onClose = func() { thisRef.close(pane) }
 			}
 			v.dialog.show()

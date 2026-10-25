@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/codemodify/commander-gui/internal/features/model"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	"github.com/codemodify/commander/pkg/mirror"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -21,14 +22,34 @@ import (
 type program struct {
 	kind, setting, label, hint string
 	defaults                   []string
+	// ui are the IDs of its choice, its add and remove buttons in
+	// commander's UI contract
+	ui [3]string
 }
 
 var programs = []program{
-	{"viewer", "launch.viewer", "Viewer (F3)", "{path}", nil},
-	{"editor", "launch.editor", "Editor (F4)", "{path}", []string{"code --goto {path}", "gvim {path}"}},
+	{"viewer", "launch.viewer", "Viewer (F3)", "{path}", nil,
+		[3]string{uiid.ID("settings.viewer"), uiid.ID("settings.viewerAdd"), uiid.ID("settings.viewerRemove")}},
+	{"editor", "launch.editor", "Editor (F4)", "{path}", []string{"code --goto {path}", "gvim {path}"},
+		[3]string{uiid.ID("settings.editor"), uiid.ID("settings.editorAdd"), uiid.ID("settings.editorRemove")}},
 	{"terminal", "launch.terminal", "Terminal", "{folder}", []string{"alacritty --working-directory {folder}", "kitty --directory {folder}",
-		"konsole --workdir {folder}", "gnome-terminal --working-directory={folder}"}},
-	{"compare", "launch.compare", "Compare", "{path} {path2}", []string{"meld {path} {path2}", "kdiff3 {path} {path2}", "diffuse {path} {path2}"}},
+		"konsole --workdir {folder}", "gnome-terminal --working-directory={folder}"},
+		[3]string{uiid.ID("settings.terminal"), uiid.ID("settings.terminalAdd"), uiid.ID("settings.terminalRemove")}},
+	{"compare", "launch.compare", "Compare", "{path} {path2}", []string{"meld {path} {path2}", "kdiff3 {path} {path2}", "diffuse {path} {path2}"},
+		[3]string{uiid.ID("settings.compare"), uiid.ID("settings.compareAdd"), uiid.ID("settings.compareRemove")}},
+}
+
+// groupIDs are a built-in file-type group's field's and reset button's
+// IDs in commander's UI contract.
+var groupIDs = map[string][2]string{
+	"video":          {uiid.ID("settings.types.video"), uiid.ID("settings.types.videoReset")},
+	"audio":          {uiid.ID("settings.types.audio"), uiid.ID("settings.types.audioReset")},
+	"pictures":       {uiid.ID("settings.types.pictures"), uiid.ID("settings.types.picturesReset")},
+	"documents":      {uiid.ID("settings.types.documents"), uiid.ID("settings.types.documentsReset")},
+	"disk_images":    {uiid.ID("settings.types.diskImages"), uiid.ID("settings.types.diskImagesReset")},
+	"archives":       {uiid.ID("settings.types.archives"), uiid.ID("settings.types.archivesReset")},
+	"coding":         {uiid.ID("settings.types.coding"), uiid.ID("settings.types.codingReset")},
+	"coding_folders": {uiid.ID("settings.types.codingFolders"), uiid.ID("settings.types.codingFoldersReset")},
 }
 
 func (thisRef program) listKey() string { return thisRef.setting + ".list" }
@@ -123,7 +144,7 @@ func (thisRef *settings) make() {
 	for _, theme := range thisRef.themes {
 		labels = append(labels, theme.Label)
 	}
-	thisRef.theme = widgets.NewComboBox(labels, 0, nil)
+	thisRef.theme = uiid.Named("settings.theme", widgets.NewComboBox(labels, 0, nil))
 	thisRef.theme.OnChange = func(i int) {
 		if thisRef.painting || i < 0 || i >= len(thisRef.themes) {
 			return
@@ -134,7 +155,7 @@ func (thisRef *settings) make() {
 	form.AddRow("Theme", thisRef.theme)
 	for _, p := range programs {
 		p := p
-		combo := widgets.NewComboBox(nil, 0, nil)
+		combo := uiid.Named(p.ui[0], widgets.NewComboBox(nil, 0, nil))
 		combo.Tip = "a command line; " + p.hint + " stand for the file(s) or the folder"
 		combo.OnChange = func(i int) {
 			if thisRef.painting {
@@ -147,8 +168,8 @@ func (thisRef *settings) make() {
 			}
 			thisRef.set(setting(p.setting, value))
 		}
-		add := iconButton("file-new", "Add a "+p.kind, func() { thisRef.addProgram(p) })
-		remove := iconButton("trash", "Remove the one chosen", func() {
+		add := uiid.Named(p.ui[1], iconButton("file-new", "Add a "+p.kind, func() { thisRef.addProgram(p) }))
+		remove := uiid.Named(p.ui[2], iconButton("trash", "Remove the one chosen", func() {
 			lines, current := thisRef.choices(p)
 			i := combo.Selected
 			if i <= 0 || i-1 >= len(lines) {
@@ -161,13 +182,13 @@ func (thisRef *settings) make() {
 				commands = append(commands, setting(p.setting, ""))
 			}
 			thisRef.set(commands...)
-		})
+		}))
 		row := widgets.NewRow(combo, add, remove).WithGap(4).WithAlign(layout.AlignCenter)
 		row.AddFlex(combo, 1)
 		form.AddRow(p.label, row)
 		thisRef.programs = append(thisRef.programs, combo)
 	}
-	thisRef.doubleClick = widgets.NewCheckbox("Double-click opens the file (else: the cursor only)", false, nil)
+	thisRef.doubleClick = uiid.Named("settings.doubleClick", widgets.NewCheckbox("Double-click opens the file (else: the cursor only)", false, nil))
 	thisRef.doubleClick.OnInput = func(on bool) {
 		value := "false"
 		if on {
@@ -180,32 +201,34 @@ func (thisRef *settings) make() {
 	types := widgets.NewForm()
 	for _, group := range model.Groups {
 		group := group
-		field := widgets.NewTextField("", model.GroupDefaults[group.Name], nil)
+		field := uiid.Named(groupIDs[group.Name][0], widgets.NewTextField("", model.GroupDefaults[group.Name], nil))
 		field.OnSubmit = func(text string) { thisRef.setGroup(group.Name, text) }
 		field.OnFocusLost = func() { thisRef.setGroup(group.Name, field.Text) }
-		reset := iconButton("refresh", "Reset "+group.Label, func() {
+		reset := uiid.Named(groupIDs[group.Name][1], iconButton("refresh", "Reset "+group.Label, func() {
 			field.SetText(model.GroupDefaults[group.Name])
 			thisRef.set(setting(model.GroupKey(group.Name), ""))
-		})
+		}))
 		row := widgets.NewRow(field, reset).WithGap(4).WithAlign(layout.AlignCenter)
 		row.AddFlex(field, 1)
 		types.AddRow(group.Label, row)
 		thisRef.groups[group.Name] = field
 	}
-	thisRef.custom = widgets.NewColumn().WithGap(4)
-	addGroup := widgets.NewButton("Add a group…", thisRef.addGroup)
+	thisRef.custom = uiid.Named("settings.customGroups", widgets.NewColumn().WithGap(4))
+	addGroup := uiid.Named("settings.addGroup", widgets.NewButton("Add a group…", thisRef.addGroup))
 	addGroup.Icon = icon("file-new")
-	thisRef.sources = widgets.NewColumn().WithGap(4)
-	closeButton := widgets.NewButton("Close", func() { thisRef.dialog.close() })
+	thisRef.sources = uiid.Named("settings.plugins", widgets.NewColumn().WithGap(4))
+	closeButton := uiid.Named("settings.close", widgets.NewButton("Close", func() { thisRef.dialog.close() }))
 	closeButton.Primary = true
 	page := widgets.NewColumn(
 		widgets.NewPanel("General", form),
 		widgets.NewPanel("File types (the Exclude filters)", types, thisRef.custom, widgets.NewRow(addGroup, widgets.NewStretch())),
 		widgets.NewPanel("Sources", thisRef.sources),
 	).WithGap(10)
-	body := widgets.NewColumn(widgets.NewHeightBoxShare(560, 0.8, widgets.NewScrollView(page)),
-		widgets.NewRow(widgets.NewStretch(), closeButton)).WithGap(10)
-	thisRef.dialog = f.newDialog("Settings", body, 640)
+	// the web's footer: "powered by Web 9.0", Close
+	poweredBy := uiid.Named("settings.web90", f.linkTo("Web 9.0", model.PoweredBy))
+	footer := widgets.NewRow(dim("powered by"), poweredBy, widgets.NewStretch(), closeButton).WithGap(4).WithAlign(layout.AlignCenter)
+	body := widgets.NewColumn(widgets.NewHeightBoxShare(560, 0.8, widgets.NewScrollView(page)), footer).WithGap(10)
+	thisRef.dialog = f.newDialog(uiid.ID("settings"), "Settings", body, 640)
 }
 
 // show is ShowSettings.
@@ -261,10 +284,10 @@ func (thisRef *settings) paintCustom() {
 		field := widgets.NewTextField(thisRef.values()[model.GroupKey(name)], "ext1,ext2,…", nil)
 		field.OnSubmit = func(text string) { thisRef.setGroup(name, text) }
 		field.OnFocusLost = func() { thisRef.setGroup(name, field.Text) }
-		remove := iconButton("trash", "Remove "+model.GroupLabel(name), func() {
+		remove := uiid.Named("settings.removeGroup", iconButton("trash", "Remove "+model.GroupLabel(name), func() {
 			rest := slices.DeleteFunc(model.CustomGroups(thisRef.values()), func(found string) bool { return found == name })
 			thisRef.set(setting(model.CustomGroupsKey, strings.Join(rest, ",")), setting(model.GroupKey(name), ""))
-		})
+		}))
 		row := widgets.NewRow(widgets.NewWidthBox(120, dim(model.GroupLabel(name))), field, remove).WithGap(4).WithAlign(layout.AlignCenter)
 		row.AddFlex(field, 1)
 		thisRef.custom.Add(row)
@@ -374,4 +397,29 @@ func (thisRef *settings) paintSources() {
 		}
 		relayout(thisRef.sources)
 	})
+}
+
+// SettingKeys are the settings the settings dialog shows and keeps, as
+// commander's UI contract names them: each program's and its list's, what
+// a double-click does, the file-type groups' ("settings/file_types_custom_{name}"
+// a custom group's).
+func SettingKeys() []string {
+	var keys []string
+	for _, p := range programs {
+		keys = append(keys, p.setting, p.listKey())
+	}
+	keys = append(keys, model.DoubleClickKey)
+	for _, group := range model.Groups {
+		keys = append(keys, model.GroupKey(group.Name))
+	}
+	return append(keys, model.CustomGroupsKey, model.GroupKey("{name}"))
+}
+
+// ThemeNames are the desktop's themes Settings offers: desktop-ui's looks.
+func ThemeNames() []string {
+	var names []string
+	for _, pack := range model.ThemeChoices(linkedPacks()) {
+		names = append(names, pack.ID)
+	}
+	return names
 }
