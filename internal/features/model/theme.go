@@ -10,8 +10,10 @@ var Themes = []struct{ ID, Label string }{
 
 // LookPack is the desktop-ui pack a workspace theme is shown in: the
 // first of its candidates the program has (available), "" for none.
-// desktop-ui's core has "light" and "dark"; its only high-contrast pack is
-// "win-highcontrast" (dark, desktop-ui-themes-win95), and none is light.
+// desktop-ui's core has "light" and "dark"; the high-contrast pair is
+// desktop-ui-themes-highcontrast's "win-highcontrast" (Windows' High
+// Contrast Black) and "win-highcontrast-light" (High Contrast White),
+// which the features import.
 func LookPack(theme string, available func(pack string) bool) string {
 	var candidates []string
 	switch theme {

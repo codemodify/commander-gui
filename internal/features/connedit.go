@@ -98,14 +98,14 @@ func newConnectionEditor(c *connections) *connectionEditor {
 	left.AddFlex(e.list, 1)
 	e.form = widgets.NewColumn().WithGap(8)
 	scroll := widgets.NewScrollView(e.form)
-	split := widgets.NewRow(sized(180, 0, left), scroll).WithGap(10).WithAlign(layout.AlignStretch)
+	split := widgets.NewRow(widgets.NewWidthBox(180, left), scroll).WithGap(10).WithAlign(layout.AlignStretch)
 	split.AddFlex(scroll, 1)
 	e.problem = widgets.NewLabel("")
 	e.problem.Tone = widgets.ToneDanger
 	save := widgets.NewButton("Save", e.save)
 	save.Primary = true
 	cancel := widgets.NewButton("Cancel", func() { e.dialog.close() })
-	footer := spread(e.problem, widgets.NewSpacer(), save, cancel).WithGap(8).WithAlign(layout.AlignCenter)
+	footer := widgets.NewRow(e.problem, widgets.NewStretch(), save, cancel).WithGap(8).WithAlign(layout.AlignCenter)
 	footer.AddFlex(e.problem, 1)
 	body := widgets.NewColumn(widgets.NewHeightBox(360, split), footer).WithGap(10).WithPad(4)
 	e.dialog = c.features.newDialog("Connections", body, 680)
@@ -160,7 +160,7 @@ func (thisRef *connectionEditor) paintForm() {
 	})
 	remove.Icon = icon("trash")
 	thisRef.form.Add(form)
-	thisRef.form.Add(spread(remove, widgets.NewSpacer()))
+	thisRef.form.Add(widgets.NewRow(remove, widgets.NewStretch()))
 	relayout(thisRef.form)
 }
 

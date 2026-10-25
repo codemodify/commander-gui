@@ -308,8 +308,9 @@ func TestHistory(t *testing.T) {
 }
 
 func TestMoveIndexAndHome(t *testing.T) {
-	if moveIndex(true, 0, 3) != 2 || moveIndex(true, 3, 1) != 1 || moveIndex(false, 0, 3) != 3 {
-		t.Error("moveIndex")
+	tabs := []string{"a", "b", "c", "d"}
+	if tabIndex(tabs, "a", "d") != 2 || tabIndex(tabs, "d", "b") != 1 || tabIndex(tabs, "x", "d") != 3 || tabIndex(tabs, "b", "") != 3 {
+		t.Error("tabIndex")
 	}
 	if expandHome("~/docs", "/home/ana") != "/home/ana/docs" || expandHome("~", "/home/ana") != "/home/ana" || expandHome("/etc", "/home/ana") != "/etc" {
 		t.Error("expandHome")

@@ -15,6 +15,7 @@ import (
 	"github.com/codemodify/commander/pkg/mirror"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
+	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
 )
@@ -32,7 +33,8 @@ type panesUI struct {
 	archives        []string
 	archivesKnown   bool
 	archivesLoading bool
-	stash           *stashChips
+	stash           *stash
+	bars            bars
 	split           *widgets.Splitter
 	// osClipboard is what the panes last put in the system's clipboard,
 	// so a paste tells a file manager's copy from their own.
@@ -54,13 +56,12 @@ func Init(a *app.App) {
 	content := widgets.NewColumn(header, p.split, footer).WithGap(0)
 	content.AddFlex(p.split, 1)
 	p.root = newRoot(p, content)
-	setTheme(p.root, "dark")
+	p.setTheme("dark")
 	p.setHooks()
 
 	a.Mirror.Listen(func(changed *mirror.Changed) { p.changed(changed) })
 	a.OnConnection(func(connected bool) {
-		p.root.Invalidate()
-		invalidateAll(header)
+		p.renderBars()
 		if connected {
 			p.loadInfo()
 		}
@@ -156,7 +157,7 @@ func (thisRef *panesUI) changed(changed *mirror.Changed) {
 		thisRef.archivesKnown = false
 	}
 	if (changed.Whole || changed.Theme) && state != nil {
-		setTheme(thisRef.root, state.Theme)
+		thisRef.setTheme(state.Theme)
 	}
 	if changed.Whole || changed.ActivePane {
 		thisRef.pending = ""
@@ -165,12 +166,19 @@ func (thisRef *panesUI) changed(changed *mirror.Changed) {
 	if changed.Whole || len(changed.Tabs) > 0 || len(changed.Panes) > 0 || changed.Clipboard {
 		thisRef.syncAll()
 	}
-	if changed.Whole || changed.Stash {
-		thisRef.stash.render()
+	if changed.Whole || changed.Stash || changed.Jobs || changed.Pairings {
+		thisRef.renderBars()
 	}
-	if changed.Whole || changed.Jobs || changed.Pairings {
-		thisRef.root.Invalidate()
+}
+
+// setTheme paints the panes, the header and the footer in a workspace
+// theme's palette.
+func (thisRef *panesUI) setTheme(name string) {
+	setTheme(thisRef.root, name)
+	for _, pane := range thisRef.panes {
+		pane.ui.paintStrips()
 	}
+	thisRef.renderBars()
 }
 
 func (thisRef *panesUI) syncAll() {
@@ -212,7 +220,7 @@ func (thisRef *panesUI) activate(pane string) {
 
 func (thisRef *panesUI) renderActive() {
 	for _, pane := range thisRef.panes {
-		invalidateAll(pane.ui.section)
+		pane.ui.paintStrips()
 	}
 	if found := thisRef.panes[thisRef.activePane()]; found != nil {
 		if tab, ok := found.tab(); !ok || tab.Kind != api.TerminalTab {
@@ -316,6 +324,26 @@ func (thisRef *root) Paint(ctx *paint2d.Context) {
 }
 
 func (thisRef *root) KeyPress(e widget.KeyEvent) bool { return thisRef.p.key(e) }
+
+// MousePress hears the presses nothing in the window took: one in a pane
+// makes it the active one, and a right-click on its path row's folder
+// opens the path's menu.
+func (thisRef *root) MousePress(e widget.MouseEvent) bool {
+	at := widget.DeviceOrigin(thisRef)
+	at.X, at.Y = at.X+e.Pos.X, at.Y+e.Pos.Y
+	for _, id := range app.Panes {
+		pane := thisRef.p.panes[id]
+		if !widget.DeviceBounds(pane.ui.section).Contains(at) {
+			continue
+		}
+		thisRef.p.activate(id)
+		if e.Button == platform.ButtonRight && pane.ui.pathBand.Visible() && widget.DeviceBounds(pane.ui.path).Contains(at) {
+			thisRef.p.pathMenu(id, at)
+			return true
+		}
+	}
+	return false
+}
 
 func (thisRef *root) TextInput(r rune) bool { return thisRef.p.typed(r) }
 

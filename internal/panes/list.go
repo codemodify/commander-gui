@@ -1,40 +1,136 @@
 package panes
 
 import (
-	"goframework.io/desktop-ui/chrome"
-	"time"
+	"slices"
 
+	"github.com/codemodify/commander-gui/internal/app"
 	"github.com/codemodify/commander/pkg/columns"
-	"goframework.io/desktop-ui/layout"
+	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
 )
 
-// The file list: a virtualized list of a pane's rows under the column
-// header pkg/columns describes, painted as commander-web's .row: folders
-// first in the accent, alternating rows, the cursor outlined apart from
-// the selection (the hot colour). Only the rows in sight are painted, so
-// a folder of a hundred thousand entries costs what a screenful does.
+// The file list: desktop-ui-widgets' TableView under pkg/columns' header,
+// its rows painted as commander-web's .row (RowPaint): folders in the
+// accent, alternating rows, the cursor outlined apart from the selection
+// (the hot colour), a link's target after its name. The table keeps the
+// cursor apart from the selection (SelectMarks: the arrows, the page keys,
+// type-ahead and a click move the cursor; Insert, Shift and Ctrl select),
+// paints only the rows in sight, scrolls, drags the rows out and takes the
+// context key. The pane's View stays what the cursor, the selection and
+// the scroll are, by key: the table reports to it (OnSelect,
+// OnSelectionChange), and the pane gives the table its rows again after a
+// change (sync).
+//
+// fileList wraps the table for what a file manager's pane needs beyond it:
+// Tab (switching the panes) taken before the window moves the focus, a
+// drop anywhere on the list going into the folder (the table takes drops
+// on rows and between them), and the line under the rows (a folder that
+// could not be listed, a search that found nothing).
 
 // The list's metrics, design pixels (index.html's .row and .col-hdr).
 const (
-	listFont    = 13
-	listRow     = 20
-	listGap     = 4
-	listPadL    = 8
-	listPadR    = 10
-	listBar     = 10
-	doubleClick = 500 * time.Millisecond
+	listFont = 13
+	listRow  = 20
+	listGap  = 4
+	listPadL = 8
+	listPadR = 10
 )
 
-// columnBoxes are the cells' boxes across a row of width w: each column of
-// pkg/columns, fixed ones by characters, the flexing one taking the rest.
-func columnBoxes(c widget.Component, model []columns.Column, w float32) []paint2d.Rect {
-	ch := font(c, listFont, false).Advance("0")
-	widths := make([]float32, len(model))
-	var fixed, weights float32
+// fileList is a pane's list.
+type fileList struct {
+	*widgets.TableView
+	pane     *paneView
+	dropOver bool
+	// text is the paint's buffer for a row's size (fmtx's Append forms)
+	text []byte
+	// scale is the look's scale the columns were measured at
+	scale float32
+}
+
+func newFileList(pane *paneView) *fileList {
+	table := widgets.NewTableView(nil, 0, nil, nil)
+	made := &fileList{TableView: table, pane: pane}
+	made.Init(made)
+	table.Mode = widgets.SelectMarks
+	table.Frameless = true
+	table.RowHeight = listRow
+	table.SearchColumn = columnIndex(pane.p.columns, "name")
+	table.CellText = made.cellText
+	table.RowPaint = made.paintRow
+	table.OnSelect = made.cursorMoved
+	table.OnSelectionChange = made.marked
+	table.OnActivate = func(row int) {
+		if row >= 0 && row < len(pane.rows) {
+			pane.p.open(pane.id, pane.rows[row])
+		}
+	}
+	table.OnSort = func(col int, _ bool) {
+		if col >= 0 && col < len(pane.p.columns) {
+			pane.p.sortBy(pane.id, pane.p.columns[col].ID)
+		}
+	}
+	table.OnContext = func(row int, at paint2d.Point) {
+		pane.p.activate(pane.id)
+		if row < 0 || row >= len(pane.rows) {
+			pane.p.folderMenu(pane.id, at)
+			return
+		}
+		if item := pane.rows[row]; !item.Parent {
+			pane.p.rowMenu(pane.id, item, at)
+		}
+	}
+	table.OnDrag = func(rows []int) *widget.Drag {
+		var items []*Item
+		for _, row := range rows {
+			if row >= 0 && row < len(pane.rows) && !pane.rows[row].Parent {
+				items = append(items, pane.rows[row])
+			}
+		}
+		if len(items) == 0 {
+			return nil
+		}
+		return pane.p.dragItems(pane, items)
+	}
+	made.setColumns()
+	return made
+}
+
+func columnIndex(model []columns.Column, id string) int {
 	for i, column := range model {
+		if column.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (thisRef *fileList) rowHeight() float32  { return thisRef.RowHeightPx() }
+func (thisRef *fileList) bodyHeight() float32 { return thisRef.BodyHeight() }
+
+// setColumns gives the table pkg/columns' columns, design pixels: the
+// fixed ones as wide as their characters, the flexing one the rest.
+func (thisRef *fileList) setColumns() {
+	// the table takes widths in the look's design pixels (style.Dip)
+	scale := style.LookScale(thisRef.Look())
+	if thisRef.scale == scale && len(thisRef.Columns) > 0 {
+		return
+	}
+	thisRef.scale = scale
+	ch := font(thisRef, listFont, false).Advance("0") / scale
+	model := thisRef.pane.p.columns
+	made := make([]widgets.TableColumn, len(model))
+	for i, column := range model {
+		one := widgets.TableColumn{Title: upper(column.Title), Sortable: column.Sortable, MinWidth: float32(column.MinWidth)}
+		switch column.Align {
+		case "right":
+			one.Align = style.AlignEnd
+		case "center":
+			one.Align = style.AlignCenter
+		}
+		var content float32 // the words' room, design pixels; 0 flexes
 		switch {
 		case column.Fixed != "":
 			var n float32
@@ -43,196 +139,141 @@ func columnBoxes(c widget.Component, model []columns.Column, w float32) []paint2
 					n = n*10 + float32(r-'0')
 				}
 			}
-			widths[i] = float32(int(n*ch + 0.999))
+			// a pixel more: the table puts its columns' edges on whole
+			// pixels
+			content = float32(int(n*ch+0.999)) + 1
 		case column.Weight > 0:
-			weights += float32(column.Weight)
-			continue
 		default:
-			widths[i] = dp(c, float32(max(column.MinWidth, 24)))
+			content = float32(max(column.MinWidth, 24))
 		}
-		fixed += widths[i]
-	}
-	gap := dp(c, listGap)
-	left := dp(c, listPadL)
-	room := w - left - dp(c, listPadR) - dp(c, listBar) - fixed - gap*float32(len(model)-1)
-	for i, column := range model {
-		if column.Fixed == "" && column.Weight > 0 {
-			widths[i] = max(0, room*float32(column.Weight)/weights)
+		// a cell's room: its words, the gap before them (the first's
+		// padding instead), the last's padding after
+		edges := float32(listGap)
+		if i == 0 {
+			edges = listPadL
 		}
+		if i == len(model)-1 {
+			edges += listPadR
+		}
+		if content > 0 {
+			one.Width = content + edges
+			one.MinWidth = one.Width
+		} else {
+			one.MinWidth = float32(column.MinWidth) + edges
+		}
+		made[i] = one
 	}
-	boxes := make([]paint2d.Rect, len(model))
-	x := left
-	for i := range model {
-		boxes[i] = paint2d.XYWH(x, 0, widths[i], 0)
-		x += widths[i] + gap
+	thisRef.Columns = made
+}
+
+// cellBox is the part of a column's cell its words go in: the cells sit
+// side by side, so each keeps a gap on its left and the row's ends their
+// padding.
+func (thisRef *fileList) cellBox(cells []paint2d.Rect, i int) paint2d.Rect {
+	cell := cells[i]
+	lk := thisRef.Look()
+	left, right := style.Dip(lk, listGap), float32(0)
+	if i == 0 {
+		left = style.Dip(lk, listPadL)
 	}
-	return boxes
-}
-
-// fileList is a pane's list.
-type fileList struct {
-	widget.Base
-	pane   *paneView
-	offset float32
-	hover  int
-	// the last click, for double clicks
-	lastRow  int
-	lastAt   time.Time
-	barDrag  bool
-	barGrab  float32
-	dropOver bool
-	// text is the paint's buffer for a row's size (fmtx's Append forms)
-	text []byte
-}
-
-func newFileList(pane *paneView) *fileList {
-	made := &fileList{pane: pane, hover: -1, lastRow: -1}
-	made.Init(made)
-	made.SetWantsFocus(true)
-	return made
-}
-
-func (thisRef *fileList) rowHeight() float32  { return dp(thisRef, listRow) }
-func (thisRef *fileList) bodyHeight() float32 { return thisRef.LocalBounds().Dy() }
-
-func (thisRef *fileList) maxOffset() float32 {
-	return max(0, float32(len(thisRef.pane.rows))*thisRef.rowHeight()-thisRef.bodyHeight())
-}
-
-func (thisRef *fileList) clampOffset() {
-	thisRef.offset = min(max(thisRef.offset, 0), thisRef.maxOffset())
-	if view := thisRef.pane.view(); view != nil && !thisRef.pane.restoreScroll {
-		view.Scroll = int(thisRef.offset / thisRef.rowHeight())
+	if i == len(cells)-1 {
+		right = style.Dip(lk, listPadR)
 	}
+	return paint2d.Rect{Min: paint2d.Pt(cell.Min.X+left, cell.Min.Y), Max: paint2d.Pt(max(cell.Min.X+left, cell.Max.X-right), cell.Max.Y)}
 }
 
-// reveal scrolls the row at index into sight.
-func (thisRef *fileList) reveal(index int) {
-	h := thisRef.rowHeight()
-	top := float32(index) * h
-	switch {
-	case top < thisRef.offset:
-		thisRef.offset = top
-	case top+h > thisRef.offset+thisRef.bodyHeight():
-		thisRef.offset = top + h - thisRef.bodyHeight()
-	}
-	thisRef.clampOffset()
-	thisRef.Invalidate()
-}
-
-func (thisRef *fileList) Measure(c layout.Constraints) paint2d.Point {
-	return c.Constrain(paint2d.Pt(0, 0))
-}
-
-func (thisRef *fileList) rowAt(y float32) int {
-	i := int((y + thisRef.offset) / thisRef.rowHeight())
-	if y < 0 || i < 0 || i >= len(thisRef.pane.rows) {
-		return -1
-	}
-	return i
-}
-
-// bar is the scroll bar's track and thumb.
-func (thisRef *fileList) bar() (track, thumb paint2d.Rect, ok bool) {
-	b := thisRef.LocalBounds()
-	content := float32(len(thisRef.pane.rows)) * thisRef.rowHeight()
-	if content <= b.Dy() || b.Dy() <= 0 {
-		return paint2d.Rect{}, paint2d.Rect{}, false
-	}
-	w := dp(thisRef, listBar)
-	track = paint2d.XYWH(b.Dx()-w, 0, w, b.Dy())
-	length := max(dp(thisRef, 24), b.Dy()*b.Dy()/content)
-	at := (b.Dy() - length) * thisRef.offset / max(1, content-b.Dy())
-	thumb = paint2d.XYWH(b.Dx()-w+dp(thisRef, 2), at, w-dp(thisRef, 3), length)
-	return track, thumb, true
-}
-
-func (thisRef *fileList) Paint(ctx *paint2d.Context) {
+// cellText is a cell's words, for the accessibility tree.
+func (thisRef *fileList) cellText(row, col int) string {
 	pane := thisRef.pane
-	b := thisRef.LocalBounds()
-	ctx.DrawRect(b, paint2d.Fill(colors.bg))
+	if row < 0 || row >= len(pane.rows) || col < 0 || col >= len(pane.p.columns) {
+		return ""
+	}
+	item := pane.rows[row]
+	switch pane.p.columns[col].ID {
+	case "name":
+		if pane.searching() && item.Found {
+			return item.Key
+		}
+		return item.Entry.Name
+	case "size":
+		return pane.sizeText(item)
+	case "mtime":
+		if !item.Parent {
+			return formatTime(item.Entry.Modified)
+		}
+	}
+	return ""
+}
+
+// paintRow is a row as commander-web paints it, from the pane's View: the
+// selection and the cursor are the View's (the ".." row is never
+// selected), the hover the table's.
+func (thisRef *fileList) paintRow(ctx *paint2d.Context, box paint2d.Rect, cells []paint2d.Rect, i int, st style.ControlState) bool {
+	pane := thisRef.pane
 	view := pane.view()
-	if view == nil {
-		return
+	if view == nil || i < 0 || i >= len(pane.rows) {
+		return false
 	}
-	thisRef.clampOffset()
-	h := thisRef.rowHeight()
-	rows := pane.rows
-	first := max(0, int(thisRef.offset/h))
-	last := min(len(rows), int((thisRef.offset+b.Dy())/h)+1)
-	cursor := pane.cursorIndex()
-	boxes := columnBoxes(thisRef, pane.p.columns, b.Dx())
-	regular := font(thisRef, listFont, false)
-	searching := pane.searching()
-	rowRight := b.Dx() - dp(thisRef, listBar)
-	for i := first; i < last; i++ {
-		item := rows[i]
-		y := float32(i)*h - thisRef.offset
-		box := paint2d.XYWH(0, y, rowRight, h)
-		selected := view.Selection[item.Key]
-		ink := colors.fg
-		switch {
-		case selected:
-			ctx.DrawRect(box, paint2d.Fill(colors.hot))
-			ink = colors.onHot
-		case i == cursor:
-			ctx.DrawRect(box, paint2d.Fill(colors.rowSelected))
-		case i == thisRef.hover:
-			ctx.DrawRect(box, paint2d.Fill(colors.rowHover))
-		case i%2 == 1:
-			ctx.DrawRect(box, paint2d.Fill(colors.rowAlt))
-		}
-		if i == cursor {
-			outline := colors.accent
-			if selected {
-				outline = colors.onHot
-			}
-			ctx.DrawRect(box.Inset(dp(thisRef, 0.5)), paint2d.StrokePaint(outline, dp(thisRef, 1)))
-		}
-		dim := colors.fgDim
+	item := pane.rows[i]
+	cursor := i == pane.cursorIndex()
+	selected := view.Selection[item.Key]
+	ink := colors.fg
+	switch {
+	case selected:
+		ctx.DrawRect(box, paint2d.Fill(colors.hot))
+		ink = colors.onHot
+	case cursor:
+		ctx.DrawRect(box, paint2d.Fill(colors.rowSelected))
+	case st.Hovered():
+		ctx.DrawRect(box, paint2d.Fill(colors.rowHover))
+	case i%2 == 1:
+		ctx.DrawRect(box, paint2d.Fill(colors.rowAlt))
+	default:
+		ctx.DrawRect(box, paint2d.Fill(colors.bg))
+	}
+	if cursor {
+		outline := colors.accent
 		if selected {
-			dim = colors.onHot.WithAlpha(0.8)
+			outline = colors.onHot
 		}
-		for c, column := range pane.p.columns {
-			cell := paint2d.XYWH(boxes[c].Min.X, y, boxes[c].Dx(), h)
-			align := 0
-			switch column.Align {
-			case "right":
-				align = 2
-			case "center":
-				align = 1
+		ctx.DrawRect(box.Inset(dp(thisRef, 0.5)), paint2d.StrokePaint(outline, dp(thisRef, 1)))
+	}
+	dim := colors.fgDim
+	if selected {
+		dim = colors.onHot.WithAlpha(0.8)
+	}
+	regular := font(thisRef, listFont, false)
+	for c, column := range pane.p.columns {
+		if c >= len(cells) {
+			break
+		}
+		cell := thisRef.cellBox(cells, c)
+		align := 0
+		switch column.Align {
+		case "right":
+			align = 2
+		case "center":
+			align = 1
+		}
+		switch column.ID {
+		case "icon":
+			icon := "file"
+			if item.Folder {
+				icon = "folder"
 			}
-			switch column.ID {
-			case "icon":
-				icon := "file"
-				if item.Folder {
-					icon = "folder"
-				}
-				drawIcon(ctx, icon, cell, dp(thisRef, 14), ink)
-			case "name":
-				thisRef.paintName(ctx, item, cell, searching, selected, i == cursor, ink)
-			case "size":
-				thisRef.text = pane.appendSize(thisRef.text[:0], item)
-				drawText(ctx, regular, fit(regular, string(thisRef.text), cell.Dx()), cell, align, dim)
-			case "mtime":
-				if !item.Parent {
-					drawText(ctx, regular, fit(regular, formatTime(item.Entry.Modified), cell.Dx()), cell, align, dim)
-				}
+			drawIcon(ctx, icon, paint2d.XYWH(cell.Min.X, cell.Min.Y, dp(thisRef, 18), cell.Dy()), dp(thisRef, 14), ink)
+		case "name":
+			thisRef.paintName(ctx, item, cell, pane.searching(), selected, cursor, ink)
+		case "size":
+			thisRef.text = pane.appendSize(thisRef.text[:0], item)
+			drawText(ctx, regular, fit(regular, string(thisRef.text), cell.Dx()), cell, align, dim)
+		case "mtime":
+			if !item.Parent {
+				drawText(ctx, regular, fit(regular, formatTime(item.Entry.Modified), cell.Dx()), cell, align, dim)
 			}
 		}
 	}
-	if text := pane.message(); text != "" {
-		y := float32(len(rows))*h - thisRef.offset
-		drawText(ctx, font(thisRef, 12, false), text, paint2d.XYWH(dp(thisRef, 10), y+dp(thisRef, 4), b.Dx()-dp(thisRef, 20), h), 0, colors.fgDim)
-	}
-	if _, thumb, ok := thisRef.bar(); ok {
-		r := dp(thisRef, 3)
-		ctx.DrawRoundRect(thumb, r, r, paint2d.Fill(colors.panelActive))
-	}
-	if thisRef.dropOver {
-		ctx.DrawRect(b.Inset(dp(thisRef, 1)), paint2d.Paint{Color: colors.accent, Style: paint2d.StyleStroke,
-			Stroke: paint2d.Stroke{Width: dp(thisRef, 2), Dash: []float32{dp(thisRef, 6), dp(thisRef, 4)}}, AntiAlias: true})
-	}
+	return true
 }
 
 // paintName is a row's name: a link's target after it, a search's result
@@ -264,111 +305,41 @@ func (thisRef *fileList) paintName(ctx *paint2d.Context, item *Item, cell paint2
 	}
 }
 
-func (thisRef *fileList) MouseMove(e widget.MouseEvent) bool {
-	if thisRef.barDrag {
-		track, thumb, ok := thisRef.bar()
-		if ok {
-			room := track.Dy() - thumb.Dy()
-			if room > 0 {
-				thisRef.offset = (e.Pos.Y - thisRef.barGrab) / room * thisRef.maxOffset()
-				thisRef.clampOffset()
-				thisRef.Invalidate()
-			}
-		}
-		return true
-	}
-	hover := thisRef.rowAt(e.Pos.Y)
-	if track, _, ok := thisRef.bar(); ok && track.Contains(e.Pos) {
-		hover = -1
-	}
-	if hover != thisRef.hover {
-		thisRef.hover = hover
-		thisRef.Invalidate()
-	}
-	return false
-}
-
-func (thisRef *fileList) MouseExit() {
-	thisRef.Base.MouseExit()
-	if thisRef.hover >= 0 {
-		thisRef.hover = -1
-		thisRef.Invalidate()
-	}
-}
-
-func (thisRef *fileList) MousePress(e widget.MouseEvent) bool {
+// Paint is the table, then under its rows the room left in the panes'
+// ground, the line a folder or a search has there, and the drop's
+// outline.
+func (thisRef *fileList) Paint(ctx *paint2d.Context) {
+	thisRef.setColumns()
+	thisRef.TableView.Paint(ctx)
 	pane := thisRef.pane
-	pane.p.activate(pane.id)
-	thisRef.RequestFocus()
-	if track, thumb, ok := thisRef.bar(); ok && track.Contains(e.Pos) {
-		if !thumb.Contains(e.Pos) {
-			// a press on the track pages towards it
-			if e.Pos.Y < thumb.Min.Y {
-				thisRef.offset -= thisRef.bodyHeight()
-			} else {
-				thisRef.offset += thisRef.bodyHeight()
-			}
-			thisRef.clampOffset()
-			thisRef.Invalidate()
-			return true
-		}
-		thisRef.barDrag = true
-		thisRef.barGrab = e.Pos.Y - thumb.Min.Y
-		return true
+	b := thisRef.LocalBounds()
+	h := thisRef.rowHeight()
+	top := thisRef.HeaderHeight()
+	end := top + float32(len(pane.rows))*h - thisRef.OffsetY
+	if end < b.Max.Y {
+		ctx.DrawRect(paint2d.XYWH(0, max(end, top), thisRef.RowsWidth(), b.Max.Y-max(end, top)), paint2d.Fill(colors.bg))
 	}
-	index := thisRef.rowAt(e.Pos.Y)
-	o := widget.DeviceOrigin(thisRef)
-	at := paint2d.Pt(o.X+e.Pos.X, o.Y+e.Pos.Y)
-	if e.Button == platform.ButtonRight {
-		thisRef.lastRow = -1
-		if index < 0 {
-			pane.p.folderMenu(pane.id, at)
-			return true
-		}
-		item := pane.rows[index]
-		if item.Parent {
-			return true
-		}
-		pane.setCursor(item.Key)
-		pane.p.rowMenu(pane.id, item, at)
-		return true
+	if text := pane.message(); text != "" && end < b.Max.Y {
+		drawText(ctx, font(thisRef, 12, false), text, paint2d.XYWH(dp(thisRef, 10), end+dp(thisRef, 4), b.Dx()-dp(thisRef, 20), h), 0, colors.fgDim)
 	}
-	if e.Button != platform.ButtonLeft || index < 0 {
-		return true
+	if thisRef.dropOver {
+		ctx.DrawRect(b.Inset(dp(thisRef, 1)), paint2d.Paint{Color: colors.accent, Style: paint2d.StyleStroke,
+			Stroke: paint2d.Stroke{Width: dp(thisRef, 2), Dash: []float32{dp(thisRef, 6), dp(thisRef, 4)}}, AntiAlias: true})
 	}
-	ctrl, shift := e.Mods.Ctrl() || e.Mods&platform.ModSuper != 0, e.Mods.Shift()
-	if !ctrl && !shift && index == thisRef.lastRow && time.Since(thisRef.lastAt) < doubleClick {
-		thisRef.lastRow = -1
-		item := pane.rows[index]
-		pane.setCursor(item.Key)
-		pane.p.open(pane.id, item)
-		return true
-	}
-	thisRef.lastRow, thisRef.lastAt = index, time.Now()
-	if ctrl || shift {
-		thisRef.lastRow = -1
-	}
-	pane.click(index, ctrl, shift)
-	return true
+	thisRef.remember()
 }
 
-func (thisRef *fileList) MouseRelease(e widget.MouseEvent) bool {
-	thisRef.barDrag = false
-	return true
+// remember keeps the scroll in the View, in rows.
+func (thisRef *fileList) remember() {
+	if view := thisRef.pane.view(); view != nil && !thisRef.pane.restoreScroll && thisRef.rowHeight() > 0 {
+		view.Scroll = int(thisRef.OffsetY / thisRef.rowHeight())
+	}
 }
 
-func (thisRef *fileList) MouseWheel(e widget.MouseEvent) bool {
-	// the framework's own lists' wheel: its direction, its step, a
-	// touchpad's precise pixels
-	before := thisRef.offset
-	thisRef.offset += chrome.WheelDelta(e.Scroll.Y, thisRef.rowHeight(), e.Precise)
-	thisRef.clampOffset()
-	thisRef.lastRow = -1
-	if thisRef.offset == before {
-		return false
-	}
-	thisRef.Invalidate()
-	return true
+// MousePress makes the pane the active one, then is the table's.
+func (thisRef *fileList) MousePress(e widget.MouseEvent) bool {
+	thisRef.pane.p.activate(thisRef.pane.id)
+	return thisRef.TableView.MousePress(e)
 }
 
 // TakesKey: Tab switches the panes, not the focus.
@@ -376,27 +347,93 @@ func (thisRef *fileList) TakesKey(e widget.KeyEvent) bool {
 	return e.Key == platform.KeyTab && !e.Mods.Ctrl()
 }
 
+// KeyPress: the table's keys, but Tab, and the ones with Alt or Ctrl that
+// are the window's (Alt+Up goes up a folder, Ctrl+C copies); Ctrl+Space
+// marks in place and Ctrl+A selects all, as the table does.
 func (thisRef *fileList) KeyPress(e widget.KeyEvent) bool {
-	thisRef.lastRow = -1
-	return thisRef.pane.p.key(e)
+	mods := e.Mods.Chord()
+	switch {
+	case e.Key == platform.KeyTab:
+		return thisRef.pane.p.key(e)
+	case mods&(platform.ModAlt|platform.ModSuper) != 0:
+		return false
+	case mods&platform.ModCtrl != 0 && e.Key != platform.KeySpace && e.Key != platform.KeyA:
+		return false
+	}
+	return thisRef.TableView.KeyPress(e)
 }
 
-// The characters typed in the list climb to the window's root (root.TextInput).
-
-// --- dragging rows out, and dropping on the list -------------------------
-
-// DragAt is what a press on a row drags: the selection when the row is in
-// it, else the row.
-func (thisRef *fileList) DragAt(local paint2d.Point) *widget.Drag {
-	if thisRef.barDrag {
-		return nil
+// cursorMoved: the table's cursor moved (a click, a key, type-ahead).
+func (thisRef *fileList) cursorMoved(row int) {
+	pane := thisRef.pane
+	if row < 0 || row >= len(pane.rows) {
+		return
 	}
-	index := thisRef.rowAt(local.Y)
-	if index < 0 || thisRef.pane.rows[index].Parent {
-		return nil
-	}
-	return thisRef.pane.p.dragRows(thisRef.pane, thisRef.pane.rows[index])
+	pane.cursorFromList(pane.rows[row].Key)
 }
+
+// marked: the table's selection changed; the ".." row is never selected.
+func (thisRef *fileList) marked(rows []int) {
+	pane := thisRef.pane
+	view := pane.view()
+	if view == nil {
+		return
+	}
+	clear(view.Selection)
+	for _, row := range rows {
+		if row >= 0 && row < len(pane.rows) && !pane.rows[row].Parent {
+			view.Selection[pane.rows[row].Key] = true
+		}
+	}
+	thisRef.Invalidate()
+}
+
+// sync gives the table the pane's rows, its sort and its cursor, and with
+// selection the View's selection (after the rows or the selection changed
+// other than through the table). The table's anchor for Shift is the last
+// row of the selection given (SetSelectedRows), so the View's anchor goes
+// last when it is selected.
+func (thisRef *fileList) sync(selection bool) {
+	pane := thisRef.pane
+	thisRef.setColumns()
+	thisRef.RowCount = len(pane.rows)
+	if tab, ok := pane.folderTab(); ok {
+		sorted := tab.Sort.Column
+		if sorted == "" {
+			sorted = "name"
+		}
+		thisRef.SortCol = columnIndex(pane.p.columns, sorted)
+		thisRef.SortAsc = !tab.Sort.Descending
+	}
+	view := pane.view()
+	if selection || view == nil {
+		thisRef.pushSelection(view)
+	}
+	thisRef.Selected = -1
+	if len(pane.rows) > 0 {
+		thisRef.Selected = pane.cursorIndex()
+	}
+	thisRef.Invalidate()
+}
+
+func (thisRef *fileList) pushSelection(view *app.View) {
+	pane := thisRef.pane
+	var rows []int
+	if view != nil {
+		for key := range view.Selection {
+			if at, ok := pane.index[key]; ok {
+				rows = append(rows, at)
+			}
+		}
+		slices.Sort(rows)
+		if at, ok := pane.index[view.Anchor]; ok && view.Selection[view.Anchor] {
+			rows = append(slices.DeleteFunc(rows, func(row int) bool { return row == at }), at)
+		}
+	}
+	thisRef.SetSelectedRows(rows)
+}
+
+// --- dropping on the list ----------------------------------------------------
 
 func (thisRef *fileList) DropTypes() []string { return []string{placesMime, "text/uri-list"} }
 
@@ -426,70 +463,6 @@ func (thisRef *fileList) setDropOver(on bool) {
 	}
 }
 
-// columnHeader is the list's header: pkg/columns' titles, the sorted one
-// marked; a click sorts by a sortable one (SetTab).
-type columnHeader struct {
-	widget.Base
-	pane  *paneView
-	hover int
-}
-
-func newColumnHeader(pane *paneView) *columnHeader {
-	made := &columnHeader{pane: pane, hover: -1}
-	made.Init(made)
-	return made
-}
-
-func (thisRef *columnHeader) Measure(c layout.Constraints) paint2d.Point {
-	return c.Constrain(paint2d.Pt(0, dp(thisRef, 23)))
-}
-
-func (thisRef *columnHeader) Paint(ctx *paint2d.Context) {
-	b := thisRef.LocalBounds()
-	ctx.DrawRect(b, paint2d.Fill(colors.tabBarBg))
-	ctx.DrawRect(paint2d.XYWH(0, b.Dy()-dp(thisRef, 1), b.Dx(), dp(thisRef, 1)), paint2d.Fill(colors.borderSubtle))
-	tab, ok := thisRef.pane.folderTab()
-	if !ok {
-		return
-	}
-	sorted := tab.Sort.Column
-	if sorted == "" {
-		sorted = "name"
-	}
-	f := font(thisRef, 11, true)
-	boxes := columnBoxes(thisRef, thisRef.pane.p.columns, b.Dx())
-	for i, column := range thisRef.pane.p.columns {
-		cell := paint2d.XYWH(boxes[i].Min.X, 0, boxes[i].Dx(), b.Dy()-dp(thisRef, 1))
-		ink := colors.fgDim
-		if column.Sortable && i == thisRef.hover {
-			ink = colors.fg
-		}
-		title := upper(column.Title)
-		align := 0
-		switch column.Align {
-		case "right":
-			align = 2
-		case "center":
-			align = 1
-		}
-		arrow := dp(thisRef, 12)
-		if column.ID == sorted {
-			title += " "
-			if align == 2 {
-				cell.Max.X -= arrow
-			}
-		}
-		drawText(ctx, f, fit(f, title, cell.Dx()), cell, align, ink)
-		if column.ID == sorted {
-			x := cell.Min.X + f.Advance(title)
-			if align == 2 {
-				x = cell.Max.X
-			}
-			thisRef.paintArrow(ctx, paint2d.XYWH(x, 0, arrow, cell.Dy()), tab.Sort.Descending, ink)
-		}
-	}
-}
-
 func upper(text string) string {
 	out := []rune(text)
 	for i, r := range out {
@@ -498,65 +471,4 @@ func upper(text string) string {
 		}
 	}
 	return string(out)
-}
-
-// paintArrow is the sort's ▲ (ascending) or ▼.
-func (thisRef *columnHeader) paintArrow(ctx *paint2d.Context, box paint2d.Rect, down bool, ink paint2d.Color) {
-	s := dp(thisRef, 7)
-	x := box.Min.X + (box.Dx()-s)/2
-	y := box.Min.Y + (box.Dy()-s*0.8)/2
-	path := paint2d.NewPath()
-	if down {
-		path.MoveTo(x, y)
-		path.LineTo(x+s, y)
-		path.LineTo(x+s/2, y+s*0.8)
-	} else {
-		path.MoveTo(x, y+s*0.8)
-		path.LineTo(x+s, y+s*0.8)
-		path.LineTo(x+s/2, y)
-	}
-	path.Close()
-	ctx.DrawPath(path, paint2d.Fill(ink))
-}
-
-func (thisRef *columnHeader) columnAt(x float32) int {
-	boxes := columnBoxes(thisRef, thisRef.pane.p.columns, thisRef.LocalBounds().Dx())
-	for i, box := range boxes {
-		if x >= box.Min.X && x < box.Max.X+dp(thisRef, listGap) {
-			return i
-		}
-	}
-	return -1
-}
-
-func (thisRef *columnHeader) MouseMove(e widget.MouseEvent) bool {
-	if at := thisRef.columnAt(e.Pos.X); at != thisRef.hover {
-		thisRef.hover = at
-		thisRef.Invalidate()
-	}
-	return false
-}
-
-func (thisRef *columnHeader) MouseExit() {
-	thisRef.Base.MouseExit()
-	thisRef.hover = -1
-	thisRef.Invalidate()
-}
-
-func (thisRef *columnHeader) Tooltip() string {
-	if thisRef.hover >= 0 && thisRef.hover < len(thisRef.pane.p.columns) && thisRef.pane.p.columns[thisRef.hover].Sortable {
-		return "Sort by " + thisRef.pane.p.columns[thisRef.hover].Title
-	}
-	return ""
-}
-
-func (thisRef *columnHeader) MousePress(e widget.MouseEvent) bool {
-	pane := thisRef.pane
-	pane.p.activate(pane.id)
-	at := thisRef.columnAt(e.Pos.X)
-	if e.Button != platform.ButtonLeft || at < 0 || !pane.p.columns[at].Sortable {
-		return true
-	}
-	pane.p.sortBy(pane.id, pane.p.columns[at].ID)
-	return true
 }

@@ -76,7 +76,7 @@ func (thisRef *notes) show() {
 		}
 		thisRef.status = dim("")
 		closeButton := widgets.NewButton("Close", func() { thisRef.dialog.close() })
-		footer := spread(thisRef.status, widgets.NewSpacer(), closeButton).WithGap(8).WithAlign(layout.AlignCenter)
+		footer := widgets.NewRow(thisRef.status, widgets.NewStretch(), closeButton).WithGap(8).WithAlign(layout.AlignCenter)
 		body := widgets.NewColumn(widgets.NewHeightBox(360, thisRef.text), footer).WithGap(8)
 		thisRef.dialog = f.newDialog("Notes", body, 560)
 		thisRef.dialog.onClose = thisRef.flush
@@ -250,7 +250,7 @@ func (thisRef *download) show() {
 		form := widgets.NewForm()
 		form.AddRow("URL (HTTP, HTTPS)", thisRef.url)
 		form.AddRow("Into", thisRef.target)
-		footer := spread(thisRef.status, widgets.NewSpacer(), thisRef.start, cancel).WithGap(8).WithAlign(layout.AlignCenter)
+		footer := widgets.NewRow(thisRef.status, widgets.NewStretch(), thisRef.start, cancel).WithGap(8).WithAlign(layout.AlignCenter)
 		footer.AddFlex(thisRef.status, 1)
 		thisRef.dialog = f.newDialog("Download URL", widgets.NewColumn(form, footer).WithGap(10).WithPad(4), 520)
 	}
@@ -313,7 +313,7 @@ func (thisRef *help) show() {
 		}
 		closeButton := widgets.NewButton("Close", func() { thisRef.dialog.close() })
 		closeButton.Primary = true
-		body := widgets.NewColumn(widgets.NewHeightBoxShare(520, 0.8, widgets.NewScrollView(page)), spread(widgets.NewSpacer(), closeButton)).WithGap(10)
+		body := widgets.NewColumn(widgets.NewHeightBoxShare(520, 0.8, widgets.NewScrollView(page)), widgets.NewRow(widgets.NewStretch(), closeButton)).WithGap(10)
 		thisRef.dialog = thisRef.features.newDialog("Keyboard shortcuts", body, 560)
 	}
 	thisRef.dialog.show()

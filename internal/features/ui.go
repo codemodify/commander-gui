@@ -4,10 +4,7 @@ import (
 	"time"
 
 	widgets "goframework.io/desktop-ui-widgets"
-	"goframework.io/desktop-ui/layout"
-	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
-	"goframework.io/graphics-paint2d"
 )
 
 // dialog is a modal card over the window's content, as the web
@@ -161,79 +158,4 @@ func dim(text string) *widgets.Label {
 	l := widgets.NewLabel(text)
 	l.Tone = widgets.ToneMuted
 	return l
-}
-
-// sized holds a component at a size (1x pixels; 0: the child's own).
-func sized(w, h float32, child widget.Component) widget.Component {
-	s := &fixed{w: w, h: h, child: child}
-	s.Init(s)
-	s.Add(child)
-	return s
-}
-
-type fixed struct {
-	widget.Base
-	w, h  float32
-	child widget.Component
-}
-
-func (thisRef *fixed) Measure(c layout.Constraints) paint2d.Point {
-	size := thisRef.child.Measure(c)
-	if thisRef.w > 0 {
-		size.X = style.Dip(thisRef.Look(), thisRef.w)
-	}
-	if thisRef.h > 0 {
-		size.Y = style.Dip(thisRef.Look(), thisRef.h)
-	}
-	return c.Constrain(size)
-}
-
-func (thisRef *fixed) Arrange(r paint2d.Rect) {
-	thisRef.SetBounds(r)
-	thisRef.child.Arrange(paint2d.XYWH(0, 0, r.Dx(), r.Dy()))
-}
-
-// spread is a row whose spacers take the room left.
-func spread(children ...widget.Component) *widgets.FlexBox {
-	row := widgets.NewRow(children...)
-	for _, child := range children {
-		if spacer, ok := child.(*widgets.Spacer); ok {
-			row.AddFlex(spacer, 1)
-		}
-	}
-	return row
-}
-
-// surface is a child on the window's background, opaque: the quick viewer
-// laid over a pane's list. (No container of desktop-ui-widgets paints a
-// background of its own.)
-type surface struct {
-	widget.Base
-	child widget.Component
-}
-
-func newSurface(child widget.Component) *surface {
-	s := &surface{child: child}
-	s.Init(s)
-	s.Add(child)
-	return s
-}
-
-func (thisRef *surface) Measure(c layout.Constraints) paint2d.Point { return thisRef.child.Measure(c) }
-
-func (thisRef *surface) Arrange(r paint2d.Rect) {
-	thisRef.SetBounds(r)
-	thisRef.child.Arrange(paint2d.XYWH(0, 0, r.Dx(), r.Dy()))
-}
-
-func (thisRef *surface) Paint(ctx *paint2d.Context) {
-	look := thisRef.Look()
-	if look == nil {
-		return
-	}
-	if background, ok := look.(style.WindowBackgroundLook); ok {
-		background.DrawWindowBackground(ctx, thisRef.LocalBounds())
-		return
-	}
-	ctx.DrawRect(thisRef.LocalBounds(), paint2d.Fill(look.Palette().Background))
 }

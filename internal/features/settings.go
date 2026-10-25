@@ -11,6 +11,10 @@ import (
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/style"
+
+	// the high-contrast pair the high-contrast themes are shown in
+	// (model.LookPack)
+	_ "goframework.io/desktop-ui-themes-highcontrast"
 )
 
 // program is a program the daemon launches: its setting (a JSON array),
@@ -189,11 +193,11 @@ func (thisRef *settings) make() {
 	closeButton.Primary = true
 	page := widgets.NewColumn(
 		widgets.NewPanel("General", form),
-		widgets.NewPanel("File types (the Exclude filters)", types, thisRef.custom, spread(addGroup, widgets.NewSpacer())),
+		widgets.NewPanel("File types (the Exclude filters)", types, thisRef.custom, widgets.NewRow(addGroup, widgets.NewStretch())),
 		widgets.NewPanel("Sources", thisRef.sources),
 	).WithGap(10)
 	body := widgets.NewColumn(widgets.NewHeightBoxShare(560, 0.8, widgets.NewScrollView(page)),
-		spread(widgets.NewSpacer(), closeButton)).WithGap(10)
+		widgets.NewRow(widgets.NewStretch(), closeButton)).WithGap(10)
 	thisRef.dialog = f.newDialog("Settings", body, 640)
 }
 
@@ -257,7 +261,7 @@ func (thisRef *settings) paintCustom() {
 			rest := slices.DeleteFunc(model.CustomGroups(thisRef.values()), func(found string) bool { return found == name })
 			thisRef.set(setting(model.CustomGroupsKey, strings.Join(rest, ",")), setting(model.GroupKey(name), ""))
 		})
-		row := widgets.NewRow(sized(120, 0, dim(model.GroupLabel(name))), field, remove).WithGap(4).WithAlign(layout.AlignCenter)
+		row := widgets.NewRow(widgets.NewWidthBox(120, dim(model.GroupLabel(name))), field, remove).WithGap(4).WithAlign(layout.AlignCenter)
 		row.AddFlex(field, 1)
 		thisRef.custom.Add(row)
 	}
@@ -360,7 +364,7 @@ func (thisRef *settings) paintSources() {
 			if source.ReadOnly {
 				name += " (read-only)"
 			}
-			row := widgets.NewRow(sized(200, 0, title), sized(200, 0, dim(model.Shorten(extensions, 32))), dim(name)).
+			row := widgets.NewRow(widgets.NewWidthBox(200, title), widgets.NewWidthBox(200, dim(model.Shorten(extensions, 32))), dim(name)).
 				WithGap(8).WithAlign(layout.AlignCenter)
 			thisRef.sources.Add(row)
 		}

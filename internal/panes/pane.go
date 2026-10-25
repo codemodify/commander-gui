@@ -71,7 +71,6 @@ type paneView struct {
 	restoreScroll bool
 	revealCursor  bool
 	overlayOwner  *context.CancelFunc
-	overlayText   string
 	// expected is where the cursor goes when a tab arrives at a place.
 	expected *expectation
 }
@@ -249,7 +248,7 @@ func (thisRef *paneView) startOver(tab api.Tab, before api.Place) {
 	}
 	thisRef.expected = nil
 	thisRef.revealCursor = view.Cursor != ""
-	thisRef.ui.list.offset = 0
+	thisRef.ui.list.OffsetY = 0
 }
 
 func (thisRef *paneView) showTerminal(tab api.Tab, terminal bool) {
@@ -420,7 +419,7 @@ func (thisRef *paneView) startSearch() {
 	view.Cursor = ""
 	clear(view.Selection)
 	view.Scroll = 0
-	thisRef.ui.list.offset = 0
+	thisRef.ui.list.OffsetY = 0
 	thisRef.showOverlay(fmt.Sprintf("Searching for %q…", pattern), &cancel)
 	request := api.SearchRequest{Place: tab.Place, Pattern: pattern, CaseSensitive: view.SearchCaseSensitive, Limit: searchLimit}
 	go func() {
@@ -533,8 +532,7 @@ func (thisRef *paneView) computeAll() {
 			return
 		}
 		thisRef.computeSize(ctx, folders[i], func() {
-			thisRef.overlayText = fmt.Sprintf("Computing %d / %d…", i+1, len(folders))
-			thisRef.ui.overlay.Invalidate()
+			thisRef.ui.busy.SetText(fmt.Sprintf("Computing %d / %d…", i+1, len(folders)))
 			next(i + 1)
 		})
 	}
@@ -543,10 +541,11 @@ func (thisRef *paneView) computeAll() {
 
 // --- the overlay ---------------------------------------------------------------
 
+// showOverlay covers the list while a search or a sizing runs
+// (desktop-ui-widgets' BusyOverlay: Cancel and Escape call it off).
 func (thisRef *paneView) showOverlay(text string, owner *context.CancelFunc) {
 	thisRef.overlayOwner = owner
-	thisRef.overlayText = text
-	thisRef.ui.overlay.show(true)
+	thisRef.ui.busy.Show(text, func() { thisRef.cancelOverlay() })
 }
 
 func (thisRef *paneView) hideOverlay(owner *context.CancelFunc) {
@@ -554,7 +553,7 @@ func (thisRef *paneView) hideOverlay(owner *context.CancelFunc) {
 		return
 	}
 	thisRef.overlayOwner = nil
-	thisRef.ui.overlay.show(false)
+	thisRef.ui.busy.Hide()
 }
 
 // cancelOverlay cancels what the overlay waits on (a search, sizes); it
@@ -592,7 +591,7 @@ func (thisRef *paneView) arrange(force bool) {
 		thisRef.rows = nil
 		thisRef.index = map[string]int{}
 		thisRef.arranged = ""
-		list.Invalidate()
+		list.sync(true)
 		return
 	}
 	searching := thisRef.searching()
@@ -613,7 +612,7 @@ func (thisRef *paneView) arrange(force bool) {
 	}
 	signature := fmt.Sprintf("%s\x00%s\x00%v\x00%v\x00%s\x00%d", data, tab.Sort.Column, tab.Sort.Descending, tab.ShowHidden, filter, thisRef.sizesVersion)
 	if signature == thisRef.arranged && !force {
-		list.Invalidate()
+		list.sync(false)
 		return
 	}
 	thisRef.arranged = signature
@@ -622,9 +621,9 @@ func (thisRef *paneView) arrange(force bool) {
 	rowHeight := list.rowHeight()
 	// the row at the top of the list stays at the top as entries come and go
 	anchorKey, anchorOffset := "", float32(0)
-	if !thisRef.restoreScroll && settled && len(before) > 0 && list.offset > 0 {
-		top := min(len(before)-1, int(list.offset/rowHeight))
-		anchorKey, anchorOffset = before[top].Key, list.offset-float32(top)*rowHeight
+	if !thisRef.restoreScroll && settled && len(before) > 0 && list.OffsetY > 0 {
+		top := min(len(before)-1, int(list.OffsetY/rowHeight))
+		anchorKey, anchorOffset = before[top].Key, list.OffsetY-float32(top)*rowHeight
 	}
 	var items []*Item
 	switch {
@@ -674,30 +673,29 @@ func (thisRef *paneView) arrange(force bool) {
 			view.Anchor = ""
 		}
 	}
+	list.sync(true)
 	height := float32(len(thisRef.rows)) * rowHeight
 	switch {
 	case thisRef.restoreScroll:
 		wanted := float32(view.Scroll) * rowHeight
 		if settled || height >= wanted+list.bodyHeight() {
-			list.offset = wanted
+			list.ScrollTo(wanted)
 			thisRef.restoreScroll = false
 		}
 	case anchorKey != "":
 		if at, ok := thisRef.index[anchorKey]; ok {
-			list.offset = float32(at)*rowHeight + anchorOffset
+			list.ScrollTo(float32(at)*rowHeight + anchorOffset)
 		}
 	}
 	if thisRef.revealCursor && view.Cursor != "" {
 		if at, ok := thisRef.index[view.Cursor]; ok {
-			list.reveal(at)
+			list.EnsureVisible(at)
 			thisRef.revealCursor = false
 		} else if settled {
 			thisRef.revealCursor = false
 		}
 	}
-	list.clampOffset()
 	list.Invalidate()
-	thisRef.ui.columns.Invalidate()
 }
 
 // --- the cursor and the selection --------------------------------------------
@@ -708,12 +706,21 @@ func (thisRef *paneView) setCursor(key string) {
 	if view == nil {
 		return
 	}
+	thisRef.cursorFromList(key)
+	thisRef.ui.list.sync(true)
+	if at, ok := thisRef.index[key]; ok {
+		thisRef.ui.list.EnsureVisible(at)
+	}
+}
+
+// cursorFromList takes the cursor where the list put it.
+func (thisRef *paneView) cursorFromList(key string) {
+	view := thisRef.view()
+	if view == nil {
+		return
+	}
 	view.Cursor = key
 	at, ok := thisRef.index[key]
-	if ok {
-		thisRef.ui.list.reveal(at)
-	}
-	thisRef.ui.list.Invalidate()
 	if moved := thisRef.app().Hooks.CursorMoved; moved != nil {
 		if ok && !thisRef.rows[at].Parent {
 			place := thisRef.placeOf(thisRef.rows[at])
@@ -752,38 +759,10 @@ func (thisRef *paneView) cursorTo(index int, extend bool) {
 	thisRef.setCursor(thisRef.rows[next].Key)
 }
 
-// click is a click on a row: Ctrl adds or takes it out of the selection,
-// Shift selects from the anchor, else the selection goes.
-func (thisRef *paneView) click(index int, ctrl, shift bool) {
-	view := thisRef.view()
-	if view == nil || index < 0 || index >= len(thisRef.rows) {
-		return
-	}
-	item := thisRef.rows[index]
-	if !item.Parent {
-		switch {
-		case ctrl:
-			toggle(view.Selection, item.Key)
-			view.Anchor = item.Key
-		case shift:
-			from, ok := thisRef.index[view.Anchor]
-			if view.Anchor == "" || !ok {
-				view.Anchor = item.Key
-				from = index
-			}
-			view.Selection = setOf(keyRange(thisRef.rows, from, index))
-		default:
-			clear(view.Selection)
-			view.Anchor = item.Key
-		}
-	}
-	thisRef.setCursor(item.Key)
-}
-
 func (thisRef *paneView) selectAll() {
 	if view := thisRef.view(); view != nil {
 		view.Selection = selectAll(thisRef.rows)
-		thisRef.ui.list.Invalidate()
+		thisRef.ui.list.sync(true)
 	}
 }
 
@@ -799,7 +778,7 @@ func (thisRef *paneView) typeSearch(character string) {
 func (thisRef *paneView) clearSelection() {
 	if view := thisRef.view(); view != nil {
 		clear(view.Selection)
-		thisRef.ui.list.Invalidate()
+		thisRef.ui.list.sync(true)
 	}
 }
 

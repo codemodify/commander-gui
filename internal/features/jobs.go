@@ -76,7 +76,7 @@ func (thisRef *jobs) makeProgress() {
 	thisRef.messages = widgets.NewMonoTextView("", "")
 	thisRef.messages.Wrap = true
 	bar := func(title string, progress *widgets.ProgressBar, pct *widgets.Label) widget.Component {
-		row := widgets.NewRow(sized(56, 0, dim(title)), progress, sized(40, 0, pct)).WithGap(8).WithAlign(layout.AlignCenter)
+		row := widgets.NewRow(widgets.NewWidthBox(56, dim(title)), progress, widgets.NewWidthBox(40, pct)).WithGap(8).WithAlign(layout.AlignCenter)
 		row.AddFlex(progress, 1)
 		return row
 	}
@@ -89,7 +89,7 @@ func (thisRef *jobs) makeProgress() {
 			thisRef.control(thisRef.following, "cancel")
 		}
 	})
-	buttons := spread(widgets.NewSpacer(), background, cancel).WithGap(8)
+	buttons := widgets.NewRow(widgets.NewStretch(), background, cancel).WithGap(8)
 	body := widgets.NewColumn(thisRef.file, bar("Total", thisRef.total, thisRef.totalPct), bar("File", thisRef.current, thisRef.curPct),
 		thisRef.meta, widgets.NewHeightBox(72, thisRef.messages), buttons).WithGap(8).WithPad(4)
 	thisRef.progress = thisRef.features.newDialog("Working…", body, 480)
@@ -194,7 +194,7 @@ func (thisRef *jobs) makeQueue() {
 	thisRef.runAll.Icon = icon("play")
 	thisRef.runAll.Primary = true
 	closeButton := widgets.NewButton("Close", func() { thisRef.queue.close() })
-	buttons := spread(dim("Alt+R runs every queued operation"), widgets.NewSpacer(), thisRef.runAll, closeButton).
+	buttons := widgets.NewRow(dim("Alt+R runs every queued operation"), widgets.NewStretch(), thisRef.runAll, closeButton).
 		WithGap(8).WithAlign(layout.AlignCenter)
 	scroll := widgets.NewScrollView(thisRef.rows)
 	body := widgets.NewColumn(widgets.NewHeightBox(320, scroll), buttons).WithGap(10)
@@ -256,7 +256,7 @@ func (thisRef *jobs) paintQueue() {
 	thisRef.rows.ClearChildren()
 	if len(shown) == 0 {
 		empty := dim("empty")
-		thisRef.rows.Add(widgets.NewPad(12, spread(widgets.NewSpacer(), empty, widgets.NewSpacer())))
+		thisRef.rows.Add(widgets.NewPad(12, widgets.NewRow(widgets.NewStretch(), empty, widgets.NewStretch())))
 	}
 	for index, job := range shown {
 		if index > 0 {
@@ -317,7 +317,7 @@ func (thisRef *jobs) row(state *api.Snapshot, job api.Job) widget.Component {
 		remove = iconButton("trash", "Remove", func() { thisRef.control(job.ID, "forget") })
 	}
 	kind := widgets.NewIconLabel(icon(model.KindIcon(job.Kind)), "")
-	row := widgets.NewRow(kind, text, sized(110, 0, phaseLabel), pause, run, remove, sized(70, 0, dim(model.KindLabel(job)))).
+	row := widgets.NewRow(kind, text, widgets.NewWidthBox(110, phaseLabel), pause, run, remove, widgets.NewWidthBox(70, dim(model.KindLabel(job)))).
 		WithGap(8).WithAlign(layout.AlignCenter).WithPad(4)
 	row.AddFlex(text, 1)
 	if messages := model.Messages(job); len(messages) > 0 {

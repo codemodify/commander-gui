@@ -1,12 +1,11 @@
 package panes
 
 import (
-	"math"
-	"time"
-
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
 )
@@ -18,42 +17,51 @@ import (
 
 type paneWidgets struct {
 	pane    *paneView
-	section *band
+	section *widgets.Box
 	// the tab row
+	tabBand *widgets.Box
 	tabs    *widgets.BrowserTabs
 	syncing bool
 	// the path row
-	pathBand          *band
+	pathBand          *widgets.Box
+	path              *widgets.Label
 	back, forward, up *widgets.ToolItem
 	nav               *widgets.ToolBar
-	toolbarBand       *band
+	toolbarBand       *widgets.Box
 	toolbarSignature  string
-	filterBand        *band
-	searchBand        *band
+	filterBand        *widgets.Box
+	searchBand        *widgets.Box
 	filter, search    *widgets.TextField
 	matchCase         *widgets.ToolItem
 	searchTools       *widgets.ToolBar
-	listColumn        *widgets.FlexBox
-	columns           *columnHeader
 	list              *fileList
-	terminalBand      *band
+	busy              *widgets.BusyOverlay
+	terminalBand      *widgets.Box
 	terminal          *widgets.Stack
 	viewer            *widgets.Stack // the quick viewer's layer over the body, the features' (Hooks.ViewerHost)
-	overlay           *overlay
 	column            *widgets.FlexBox
+}
+
+// strip is a row of the pane (index.html's .tab-row, .path-row,
+// .pane-toolbar, the filter and search rows) in a Box: its background,
+// the rules asked for in the subtle border's colour.
+func strip(child widget.Component, rules style.Edges) *widgets.Box {
+	made := widgets.NewBox(widgets.BackgroundNone, child).WithRules(rules)
+	made.RuleColor = colors.borderSubtle
+	return made
 }
 
 func newPaneWidgets(pane *paneView) *paneWidgets {
 	thisRef := &paneWidgets{pane: pane}
 	p := pane.p
 	id := pane.id
-	active := func() bool { return p.activePane() == id }
 
 	// the tab row: the tabs, then all tabs, new tab, connections, bookmarks
 	thisRef.tabs = widgets.NewBrowserTabs()
 	thisRef.wireTabs()
 	overflow := tool("list", "All tabs", nil)
 	newTab := tool("tab-new", "New Tab", func() { p.activate(id); p.newTab(id, nil) })
+	newTab.OnContext = func(at paint2d.Point) { p.activate(id); p.newTabMenu(id, at) }
 	connections := tool("globe", "Connections Manager", func() {
 		p.activate(id)
 		if p.a.Hooks.ShowConnections != nil {
@@ -68,54 +76,31 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	tabTools.Floating = true
 	tabRow := widgets.NewRow(thisRef.tabs, tabTools).WithGap(2).WithPadding(4, 2, 4, 0)
 	tabRow.AddFlex(thisRef.tabs, 1)
-	tabBand := newBand(tabRow, func() paint2d.Color {
-		if active() {
-			return mix(colors.rowSelected, colors.black, 0.8)
-		}
-		return colors.tabBarBg
-	})
-	toolMenus(tabTools, tabBand, map[*widgets.ToolItem]func(paint2d.Point){
-		newTab: func(at paint2d.Point) { p.activate(id); p.newTabMenu(id, at) },
-	})
+	thisRef.tabBand = strip(tabRow, 0)
 
-	// the path row
-	path := newPathLabel(pane.display)
+	// the path row: the folder, its end kept in sight; Back and Forward
+	// show their history on a right-click or a press held
+	thisRef.path = widgets.NewLabel("")
+	thisRef.path.Truncate = widgets.TruncateStart
+	thisRef.path.Mono = true
+	thisRef.path.Bold = true
 	thisRef.back = tool("arrow-left", "Back (Alt+Left)", func() { p.back(id) })
 	thisRef.forward = tool("arrow-right", "Forward (Alt+Right)", func() { p.forward(id) })
+	history := func(forward bool) func(paint2d.Point) {
+		return func(at paint2d.Point) { p.activate(id); p.historyMenu(id, at, forward) }
+	}
+	thisRef.back.OnContext, thisRef.back.OnHold = history(false), history(false)
+	thisRef.forward.OnContext, thisRef.forward.OnHold = history(true), history(true)
 	thisRef.up = tool("arrow-up", "Up (Alt+Up)", func() { p.up(id) })
 	refresh := tool("refresh", "Refresh", func() { p.activate(id); pane.refresh() })
 	thisRef.nav = widgets.NewToolBar(thisRef.back, thisRef.forward, thisRef.up, refresh)
 	thisRef.nav.Floating = true
-	pathRow := widgets.NewRow(path, thisRef.nav).WithGap(2).WithPadding(2, 2, 4, 2)
-	pathRow.AddFlex(path, 1)
-	thisRef.pathBand = newBand(pathRow, func() paint2d.Color {
-		if pane.readOnly() {
-			return colors.readOnly
-		}
-		return colors.tabBarBg
-	})
-	thisRef.pathBand.ruleTop = func() paint2d.Color { return colors.borderSubtle }
-	thisRef.pathBand.ruleBottom = func() paint2d.Color { return colors.borderSubtle }
-	toolMenus(thisRef.nav, thisRef.pathBand, map[*widgets.ToolItem]func(paint2d.Point){
-		thisRef.back:    func(at paint2d.Point) { p.historyMenu(id, at, false) },
-		thisRef.forward: func(at paint2d.Point) { p.historyMenu(id, at, true) },
-	})
-	pathOnly := thisRef.pathBand.onContext
-	thisRef.pathBand.onContext = func(local, window paint2d.Point) bool {
-		if pathOnly(local, window) {
-			return true
-		}
-		if local.X < path.Bounds().Max.X {
-			p.activate(id)
-			p.pathMenu(id, window)
-			return true
-		}
-		return false
-	}
+	pathRow := widgets.NewRow(thisRef.path, thisRef.nav).WithGap(2).WithPadding(12, 1, 4, 1).WithAlign(layout.AlignCenter)
+	pathRow.AddFlex(thisRef.path, 1)
+	thisRef.pathBand = strip(pathRow, style.EdgeTop|style.EdgeBottom)
 
 	// the toolbar, made by renderToolbar
-	thisRef.toolbarBand = newBand(widgets.NewToolBar(), func() paint2d.Color { return colors.tabBarBg })
-	thisRef.toolbarBand.ruleBottom = func() paint2d.Color { return colors.borderSubtle }
+	thisRef.toolbarBand = strip(widgets.NewToolBar(), style.EdgeBottom)
 
 	// the filter row and the search row
 	thisRef.filter = widgets.NewTextField("", "filter by name…", nil)
@@ -128,10 +113,9 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	}
 	thisRef.filter.OnSubmit = func(string) { pane.ui.list.RequestFocus() }
 	thisRef.filter.OnEscape = func() { pane.ui.list.RequestFocus() }
-	filterRow := widgets.NewRow(thisRef.filter).WithPadding(4, 2, 4, 2)
+	filterRow := widgets.NewRow(thisRef.filter).WithPadding(4, 2, 4, 1)
 	filterRow.AddFlex(thisRef.filter, 1)
-	thisRef.filterBand = newBand(filterRow, func() paint2d.Color { return colors.inputBg })
-	thisRef.filterBand.ruleBottom = func() paint2d.Color { return colors.borderSubtle }
+	thisRef.filterBand = strip(filterRow, style.EdgeBottom)
 	thisRef.filterBand.SetVisible(false)
 
 	thisRef.search = widgets.NewTextField("", "exact name — use * or ? to widen · Enter to apply", nil)
@@ -157,35 +141,54 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	thisRef.matchCase.Tip = "Match case"
 	thisRef.searchTools = widgets.NewToolBar(searchGo, thisRef.matchCase)
 	thisRef.searchTools.Floating = true
-	searchRow := widgets.NewRow(thisRef.search, thisRef.searchTools).WithGap(2).WithPadding(4, 2, 2, 2)
+	searchRow := widgets.NewRow(thisRef.search, thisRef.searchTools).WithGap(2).WithPadding(4, 2, 2, 1)
 	searchRow.AddFlex(thisRef.search, 1)
-	thisRef.searchBand = newBand(searchRow, func() paint2d.Color { return colors.inputBg })
-	thisRef.searchBand.ruleBottom = func() paint2d.Color { return colors.borderSubtle }
+	thisRef.searchBand = strip(searchRow, style.EdgeBottom)
 	thisRef.searchBand.SetVisible(false)
 
-	// the body: the list under its header, the terminal's host, the overlay
-	thisRef.columns = newColumnHeader(pane)
+	// the body: the list (its header the table's) under the cover a
+	// search or a sizing puts up, the terminal's host, the viewer's layer
 	thisRef.list = newFileList(pane)
-	thisRef.listColumn = widgets.NewColumn(thisRef.columns, thisRef.list).WithGap(0)
-	thisRef.listColumn.AddFlex(thisRef.list, 1)
+	thisRef.busy = widgets.NewBusyOverlay(thisRef.list)
 	thisRef.terminal = widgets.NewStack()
-	thisRef.terminalBand = newBand(widgets.NewPad(4, thisRef.terminal), func() paint2d.Color { return colors.black })
+	thisRef.terminalBand = widgets.NewBox(widgets.BackgroundNone, thisRef.terminal).WithPadding(4, 4, 4, 4)
 	thisRef.terminalBand.SetVisible(false)
-	thisRef.overlay = newOverlay(pane)
 	thisRef.viewer = widgets.NewStack()
 	thisRef.viewer.SetVisible(false)
-	body := widgets.NewStack(thisRef.listColumn, thisRef.terminalBand, thisRef.overlay, thisRef.viewer)
+	body := widgets.NewStack(thisRef.busy, thisRef.terminalBand, thisRef.viewer)
 
-	thisRef.column = widgets.NewColumn(tabBand, thisRef.pathBand, thisRef.toolbarBand, thisRef.filterBand, thisRef.searchBand, body).WithGap(0)
+	thisRef.column = widgets.NewColumn(thisRef.tabBand, thisRef.pathBand, thisRef.toolbarBand, thisRef.filterBand, thisRef.searchBand, body).WithGap(0)
 	thisRef.column.AddFlex(body, 1)
-	thisRef.section = newBand(thisRef.column, func() paint2d.Color {
-		if active() {
-			return colors.panelActive
-		}
-		return colors.bg
-	})
-	thisRef.section.onPress = func() bool { p.activate(id); return false }
+	thisRef.section = widgets.NewBox(widgets.BackgroundNone, thisRef.column)
+	thisRef.paintStrips()
 	return thisRef
+}
+
+// paintStrips gives the strips their colours from the theme, the pane
+// being the active one or not, its folder read-only or not.
+func (thisRef *paneWidgets) paintStrips() {
+	pane := thisRef.pane
+	active := pane.p.activePane() == pane.id
+	thisRef.section.Color = colors.bg
+	thisRef.tabBand.Color = colors.tabBarBg
+	if active {
+		thisRef.section.Color = colors.panelActive
+		thisRef.tabBand.Color = mix(colors.rowSelected, colors.black, 0.8)
+	}
+	thisRef.pathBand.Color = colors.tabBarBg
+	if pane.readOnly() {
+		thisRef.pathBand.Color = colors.readOnly
+	}
+	thisRef.path.Color = colors.fg
+	thisRef.path.Text = pane.display()
+	thisRef.toolbarBand.Color = colors.tabBarBg
+	thisRef.filterBand.Color = colors.inputBg
+	thisRef.searchBand.Color = colors.inputBg
+	thisRef.terminalBand.Color = colors.black
+	for _, box := range []*widgets.Box{thisRef.tabBand, thisRef.pathBand, thisRef.toolbarBand, thisRef.filterBand, thisRef.searchBand} {
+		box.RuleColor = colors.borderSubtle
+	}
+	invalidateAll(thisRef.section)
 }
 
 // below is the window point under a tool bar's tool i, where its menu
@@ -199,11 +202,11 @@ func below(bar *widgets.ToolBar, i int) paint2d.Point {
 // showTerminal shows the terminal's host in place of the list (and the
 // rows above it that are a folder's).
 func (thisRef *paneWidgets) showTerminal(terminal bool) {
-	if thisRef.terminalBand.Visible() == terminal && thisRef.listColumn.Visible() == !terminal {
+	if thisRef.terminalBand.Visible() == terminal && thisRef.busy.Visible() == !terminal {
 		return
 	}
 	thisRef.terminalBand.SetVisible(terminal)
-	thisRef.listColumn.SetVisible(!terminal)
+	thisRef.busy.SetVisible(!terminal)
 	thisRef.pathBand.SetVisible(!terminal)
 	thisRef.toolbarBand.SetVisible(!terminal)
 	if terminal {
@@ -219,7 +222,7 @@ func (thisRef *paneWidgets) renderChrome() {
 	thisRef.renderTabs()
 	tab, ok := thisRef.pane.folderTab()
 	if !ok {
-		thisRef.section.Invalidate()
+		thisRef.paintStrips()
 		return
 	}
 	thisRef.back.Disabled = tab.HistoryIndex <= 0
@@ -228,7 +231,7 @@ func (thisRef *paneWidgets) renderChrome() {
 	thisRef.up.Disabled = !hasParent
 	thisRef.renderToolbar(tab)
 	thisRef.renderRows()
-	invalidateAll(thisRef.section)
+	thisRef.paintStrips()
 }
 
 // --- the tabs ----------------------------------------------------------------
@@ -249,23 +252,21 @@ func tabIcon(tab api.Tab) string {
 	return "folder"
 }
 
+// renderTabs brings the strip to the workspace's tabs: in their order,
+// the pinned ones first (the strip keeps them so), each with its kind's
+// icon and a pinned one with commander's pin for its mark.
 func (thisRef *paneWidgets) renderTabs() {
 	a := thisRef.pane.app()
 	pane, _ := a.Mirror.Pane(thisRef.pane.id)
 	thisRef.syncing = true
 	defer func() { thisRef.syncing = false }()
 	strip := thisRef.tabs
-	var wanted []widgets.BrowserTab
-	selected := -1
+	var pinned, rest []widgets.BrowserTab
 	for _, id := range pane.Tabs {
 		tab, ok := a.Mirror.Tab(id)
 		if !ok {
 			continue
 		}
-		if id == pane.Active {
-			selected = len(wanted)
-		}
-		icon := tabIcon(tab)
 		tip := tab.Display
 		if tip == "" {
 			tip = tab.Place.Path
@@ -273,19 +274,20 @@ func (thisRef *paneWidgets) renderTabs() {
 		if tab.Kind == api.TerminalTab {
 			tip = tabTitle(tab)
 		}
-		title := tabTitle(tab)
+		made := widgets.BrowserTab{Title: tabTitle(tab), Icon: toolIcon(tabIcon(tab)), Tip: tip, Data: id}
 		if tab.Pinned {
-			// a tab's mark is one: a pinned tab's is the pin (the web
-			// shows both)
-			icon = "pin"
-			tip = "Pinned · " + tip
+			made.Pinned, made.Mark, made.Tip = true, toolIcon("pin"), "Pinned · "+tip
+			pinned = append(pinned, made)
+		} else {
+			rest = append(rest, made)
 		}
-		wanted = append(wanted, widgets.BrowserTab{Title: title, Icon: toolIcon(icon), Tip: tip, NoClose: tab.Pinned, Data: id})
 	}
+	wanted := append(pinned, rest...)
 	same := strip.Len() == len(wanted)
 	for i := 0; same && i < len(wanted); i++ {
 		have := strip.Tab(i)
-		same = have.Title == wanted[i].Title && have.Icon == wanted[i].Icon && have.Tip == wanted[i].Tip && have.NoClose == wanted[i].NoClose && have.Data == wanted[i].Data
+		same = have.Title == wanted[i].Title && have.Icon == wanted[i].Icon && have.Tip == wanted[i].Tip &&
+			have.Pinned == wanted[i].Pinned && have.Mark == wanted[i].Mark && have.Data == wanted[i].Data
 	}
 	if !same {
 		for strip.Len() > 0 {
@@ -295,14 +297,30 @@ func (thisRef *paneWidgets) renderTabs() {
 			strip.AddTab(tab)
 		}
 	}
-	if selected >= 0 && strip.Selected() != selected {
-		strip.Select(selected)
+	for i := range strip.Len() {
+		if thisRef.tabID(i) == pane.Active && strip.Selected() != i {
+			strip.Select(i)
+		}
 	}
 }
 
 func (thisRef *paneWidgets) tabID(i int) string {
 	id, _ := thisRef.tabs.Tab(i).Data.(string)
 	return id
+}
+
+// daemonIndex is where a tab moved to place at of the strip goes among the
+// pane's tabs as the workspace orders them (the strip keeps the pinned
+// ones first, the workspace where they were put): before the tab the strip
+// shows at that place (shown: the strip's tabs without the moved one),
+// after the others.
+func (thisRef *paneWidgets) daemonIndex(moved string, at int, shown []string) int {
+	pane, _ := thisRef.pane.app().Mirror.Pane(thisRef.pane.id)
+	before := ""
+	if at >= 0 && at < len(shown) {
+		before = shown[at]
+	}
+	return tabIndex(pane.Tabs, moved, before)
 }
 
 func (thisRef *paneWidgets) wireTabs() {
@@ -329,9 +347,16 @@ func (thisRef *paneWidgets) wireTabs() {
 	}
 	strip.OnReorder = func(from, to int) {
 		tab := thisRef.tabID(to)
-		if tab != "" {
-			p.apply("Move tab", api.Command{MoveTab: &api.MoveTab{Tab: tab, Pane: id, Index: to}})
+		if tab == "" || thisRef.syncing {
+			return
 		}
+		var shown []string
+		for i := range strip.Len() {
+			if i != to {
+				shown = append(shown, thisRef.tabID(i))
+			}
+		}
+		p.apply("Move tab", api.Command{MoveTab: &api.MoveTab{Tab: tab, Pane: id, Index: thisRef.daemonIndex(tab, to, shown)}})
 	}
 	strip.OnContextMenu = func(i int, at paint2d.Point) bool {
 		tab, ok := p.a.Mirror.Tab(thisRef.tabID(i))
@@ -342,9 +367,8 @@ func (thisRef *paneWidgets) wireTabs() {
 		p.tabMenu(id, tab, at)
 		return true
 	}
-	// a tab dragged out of the strip goes to the other pane's (MoveTab),
-	// never into a window of its own
-	strip.OnTearOff = func(int, widgets.BrowserTab) widget.TearOffWindow { return nil }
+	// a tab dragged onto the other pane's strip moves there (MoveTab);
+	// the strip takes it out of this one
 	strip.TabMime = "application/x-commander-tab"
 	strip.OnMergeTab = func(at int, tab widgets.BrowserTab, _ widget.DropEvent) bool {
 		moved, _ := tab.Data.(string)
@@ -352,18 +376,16 @@ func (thisRef *paneWidgets) wireTabs() {
 		if !ok {
 			return false
 		}
-		current, _ := p.a.Mirror.Pane(id)
-		from := -1
-		for i, one := range current.Tabs {
-			if one == moved {
-				from = i
+		var shown []string
+		for i := range strip.Len() {
+			if one := thisRef.tabID(i); one != moved {
+				shown = append(shown, one)
 			}
 		}
-		index := moveIndex(found.Pane == id, from, at)
-		if found.Pane == id && from == index {
+		if found.Pane == id {
 			return false
 		}
-		p.apply("Move tab", api.Command{MoveTab: &api.MoveTab{Tab: moved, Pane: id, Index: index}},
+		p.apply("Move tab", api.Command{MoveTab: &api.MoveTab{Tab: moved, Pane: id, Index: thisRef.daemonIndex(moved, at, shown)}},
 			api.Command{ActivateTab: moved}, api.Command{ActivatePane: id})
 		return true
 	}
@@ -549,83 +571,3 @@ func (thisRef *paneWidgets) renderRows() {
 		thisRef.searchTools.Invalidate()
 	}
 }
-
-// --- small parts ---------------------------------------------------------------
-
-// overlay dims the list while a search or a sizing runs, with a spinner;
-// Esc cancels what it waits on.
-type overlay struct {
-	widget.Base
-	pane  *paneView
-	start time.Time
-	stop  func()
-}
-
-func newOverlay(pane *paneView) *overlay {
-	made := &overlay{pane: pane}
-	made.Init(made)
-	made.SetVisible(false)
-	return made
-}
-
-func (thisRef *overlay) show(on bool) {
-	if thisRef.Visible() == on {
-		return
-	}
-	thisRef.SetVisible(on)
-	thisRef.start = time.Now()
-	if thisRef.stop != nil {
-		thisRef.stop()
-		thisRef.stop = nil
-	}
-	if on {
-		thisRef.tick()
-	}
-	thisRef.Invalidate()
-	if parent := thisRef.Parent(); parent != nil {
-		parent.Invalidate()
-	}
-}
-
-func (thisRef *overlay) tick() {
-	thisRef.stop = widget.After(thisRef, 50*time.Millisecond, func() {
-		if thisRef.Visible() {
-			thisRef.Invalidate()
-			thisRef.tick()
-		}
-	})
-}
-
-func (thisRef *overlay) Paint(ctx *paint2d.Context) {
-	b := thisRef.LocalBounds()
-	ctx.DrawRect(b, paint2d.Fill(paint2d.RGBA(0, 0, 0, 0.55)))
-	f := font(thisRef, 12, false)
-	text := thisRef.pane.overlayText
-	w := max(dp(thisRef, 200), f.Advance(text)+dp(thisRef, 56))
-	h := dp(thisRef, 104)
-	card := paint2d.XYWH((b.Dx()-w)/2, (b.Dy()-h)/2, w, h)
-	r := dp(thisRef, 6)
-	ctx.DrawRoundRect(card, r, r, paint2d.Fill(colors.inputBg))
-	ctx.DrawRoundRect(card.Inset(dp(thisRef, 0.5)), r, r, paint2d.StrokePaint(colors.borderSubtle, dp(thisRef, 1)))
-	// the spinner: a ring with a turning arc
-	center := paint2d.Pt(card.Min.X+w/2, card.Min.Y+dp(thisRef, 36))
-	radius := dp(thisRef, 13)
-	ctx.DrawCircle(center, radius, paint2d.StrokePaint(colors.borderSubtle, dp(thisRef, 3)))
-	turn := float64(time.Since(thisRef.start).Seconds()/0.8) * 2 * math.Pi
-	arc := paint2d.NewPath()
-	for i := 0; i <= 12; i++ {
-		angle := turn + float64(i)*math.Pi/24
-		x := center.X + radius*float32(math.Cos(angle))
-		y := center.Y + radius*float32(math.Sin(angle))
-		if i == 0 {
-			arc.MoveTo(x, y)
-		} else {
-			arc.LineTo(x, y)
-		}
-	}
-	ctx.DrawPath(arc, paint2d.StrokePaint(colors.accent, dp(thisRef, 3)))
-	drawText(ctx, f, fit(f, text, w-dp(thisRef, 16)), paint2d.XYWH(card.Min.X+dp(thisRef, 8), card.Min.Y+dp(thisRef, 62), w-dp(thisRef, 16), dp(thisRef, 30)), 1, colors.fgDim)
-}
-
-// MousePress: a click on the overlay does nothing to what is under it.
-func (thisRef *overlay) MousePress(widget.MouseEvent) bool { return true }

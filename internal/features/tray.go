@@ -201,8 +201,8 @@ func (thisRef *features) seenSyncs() {
 }
 
 // picture is the icon of a state: the logo; while busy with the toolkit's
-// badge counting the jobs at work, after a failure with a dot in the
-// look's danger colour (style.DrawIconBadge draws in the accent only).
+// badge counting the jobs at work (the accent), after a failure with its
+// dot in the look's error colour.
 func (thisRef *tray) picture(state model.TrayIcon) *paint2d.Image {
 	running := 0
 	if state == model.TrayBusy {
@@ -229,14 +229,10 @@ func trayPicture(state model.TrayIcon, running int, look style.LookAndFeel) *pai
 	bounds := picture.Bounds()
 	box := paint2d.XYWH(0, 0, float32(bounds.Dx()), float32(bounds.Dy()))
 	ctx := paint2d.NewContext(picture)
+	badge := style.IconBadge{Mark: style.BadgeDot, Kind: style.BadgeError}
 	if state == model.TrayBusy {
-		style.DrawIconBadge(ctx, box, style.Badged(max(running, 1)), look)
-		return picture
+		badge = style.Badged(max(running, 1))
 	}
-	palette := look.Palette()
-	d := max(min(box.Dx(), box.Dy())*0.46, 8)
-	dot := paint2d.XYWH(box.Max.X-d, box.Max.Y-d, d, d)
-	ctx.DrawRoundRect(dot.Inset(-1.5), d*0.5+1.5, d*0.5+1.5, paint2d.Fill(palette.Surface))
-	ctx.DrawRoundRect(dot, d*0.5, d*0.5, paint2d.Fill(palette.Danger))
+	style.DrawIconBadge(ctx, box, badge, look)
 	return picture
 }

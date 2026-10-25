@@ -34,9 +34,6 @@ type features struct {
 	help        *help
 	tray        *tray
 	notifier    *platform.Notifier
-	// send sends a desktop notification (nil: through the notifier); a
-	// test hears them here.
-	send func(platform.DesktopNotification)
 }
 
 // Init sets the hooks and the header's actions, and puts the tray icon up.
@@ -61,10 +58,6 @@ func start(a *app.App) *features {
 
 // notify sends a desktop notification, off the UI goroutine.
 func (thisRef *features) notify(notification platform.DesktopNotification) {
-	if thisRef.send != nil {
-		thisRef.send(notification)
-		return
-	}
 	if thisRef.notifier == nil {
 		thisRef.notifier = thisRef.a.UI.NewNotifier(platform.NotifierOptions{AppName: "commander", DesktopEntry: "commander"})
 	}

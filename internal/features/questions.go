@@ -181,8 +181,8 @@ func (thisRef *questions) showConflict(question api.Question) {
 	overwrite.Primary = true
 	first := widgets.NewRow(overwrite, widgets.NewButton("Overwrite all", answer(model.OverwriteAll)),
 		widgets.NewButton("Rename…", answer(model.Rename))).WithGap(8)
-	second := spread(widgets.NewButton("Skip", answer(model.Skip)), widgets.NewButton("Skip all", answer(model.SkipAll)),
-		widgets.NewSpacer(), widgets.NewButton("Cancel", answer(model.Cancel))).WithGap(8)
+	second := widgets.NewRow(widgets.NewButton("Skip", answer(model.Skip)), widgets.NewButton("Skip all", answer(model.SkipAll)),
+		widgets.NewStretch(), widgets.NewButton("Cancel", answer(model.Cancel))).WithGap(8)
 	column := widgets.NewColumn(widgets.NewHeightBox(160, body), rename)
 	if extra := linkAndCode(thisRef.features, view); extra != nil {
 		column.Add(extra)
@@ -224,7 +224,7 @@ func (thisRef *questions) showAsk(question api.Question) {
 		given := model.AskAnswer(question, false, "")
 		thisRef.settle(&given)
 	})
-	column.Add(spread(widgets.NewSpacer(), ok, cancel).WithGap(8))
+	column.Add(widgets.NewRow(widgets.NewStretch(), ok, cancel).WithGap(8))
 	d := thisRef.features.newDialog(view.Title, column, 400)
 	var focus widget.Component = ok
 	if field != nil {

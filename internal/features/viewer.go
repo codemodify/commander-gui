@@ -118,7 +118,7 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	v.body = widgets.NewColumn().WithGap(0)
 	column := widgets.NewColumn(widgets.NewPad(4, header), widgets.NewSeparator(), v.body).WithGap(0)
 	column.AddFlex(v.body, 1)
-	v.root = newSurface(column)
+	v.root = widgets.NewBox(widgets.BackgroundWindow, column)
 	thisRef.shown[pane] = v
 	return v
 }
@@ -189,7 +189,7 @@ func (thisRef *viewer) show(pane string, place api.Place) {
 			v.host = host
 		} else {
 			if v.dialog == nil {
-				v.dialog = f.newDialog("Quick view", sized(760, 520, v.root), 560)
+				v.dialog = f.newDialog("Quick view", widgets.NewWidthBox(760, widgets.NewHeightBox(520, v.root)), 560)
 				v.dialog.onClose = func() { thisRef.close(pane) }
 			}
 			v.dialog.show()

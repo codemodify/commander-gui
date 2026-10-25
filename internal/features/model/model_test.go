@@ -38,6 +38,9 @@ func TestSizesRatesDurations(t *testing.T) {
 	equal(t, Rate(1.5e6), "1.4 MB/s")
 	equal(t, Duration(0), "")
 	equal(t, Duration(math.Inf(1)), "")
+	equal(t, Duration(2), "2s")
+	equal(t, Duration(2.4), "2s")
+	equal(t, Duration(9.6), "10s")
 	equal(t, Duration(45), "45s")
 	equal(t, Duration(44.6), "45s")
 	equal(t, Duration(185), "3m05s")
@@ -136,8 +139,8 @@ func TestProgressShown(t *testing.T) {
 	equal(t, view.File, "a/b.bin")
 	equal(t, view.Current, 25)
 	equal(t, view.Total, 25)
-	// xtend-fmt writes a duration under 10 s with its tenth, rounded or not
-	equal(t, view.Meta, "1.0 MB / 4.0 MB · 3 / 10 files · 2.0 MB/s · 2.0s left")
+	// a whole number of seconds has no tenth (xtend-fmt fc99d4f): "2s"
+	equal(t, view.Meta, "1.0 MB / 4.0 MB · 3 / 10 files · 2.0 MB/s · 2s left")
 	paused := ShownOf(api.Job{Phase: api.Paused, Failures: []string{"x: denied"}, Error: "boom"}, nil)
 	equal(t, paused.Meta, "paused")
 	equal(t, paused.Messages, "x: denied\nboom")
@@ -337,6 +340,7 @@ func TestLookPack(t *testing.T) {
 	equal(t, LookPack("light", core), "light")
 	equal(t, LookPack("high-contrast-dark", core), "dark")
 	equal(t, LookPack("high-contrast-dark", func(string) bool { return true }), "win-highcontrast")
+	equal(t, LookPack("high-contrast-light", func(string) bool { return true }), "win-highcontrast-light")
 	equal(t, LookPack("high-contrast-light", core), "light")
 	equal(t, LookPack("light", func(string) bool { return false }), "")
 }

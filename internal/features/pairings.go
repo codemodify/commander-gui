@@ -78,7 +78,7 @@ func (thisRef *pairings) show() {
 		add.Icon = icon("sync")
 		add.Primary = true
 		closeButton := widgets.NewButton("Close", func() { thisRef.manager.close() })
-		buttons := spread(dim("Sync the active pane's folder into the other pane's"), widgets.NewSpacer(), add, closeButton).
+		buttons := widgets.NewRow(dim("Sync the active pane's folder into the other pane's"), widgets.NewStretch(), add, closeButton).
 			WithGap(8).WithAlign(layout.AlignCenter)
 		body := widgets.NewColumn(widgets.NewHeightBox(400, widgets.NewScrollView(thisRef.cards)), buttons).WithGap(10)
 		thisRef.manager = thisRef.features.newDialog("Sync Jobs", body, 620)
@@ -95,7 +95,7 @@ func (thisRef *pairings) paint() {
 	thisRef.cards.ClearChildren()
 	state := thisRef.features.a.Mirror.State()
 	if state == nil || len(state.Pairings) == 0 {
-		thisRef.cards.Add(widgets.NewPad(12, spread(widgets.NewSpacer(), dim("none"), widgets.NewSpacer())))
+		thisRef.cards.Add(widgets.NewPad(12, widgets.NewRow(widgets.NewStretch(), dim("none"), widgets.NewStretch())))
 	} else {
 		for _, pairing := range state.Pairings {
 			thisRef.cards.Add(thisRef.card(pairing))
@@ -243,7 +243,7 @@ func (thisRef *pairings) edit(pairing *api.Pairing, source, target api.Place, na
 		save.Primary = true
 		cancel := widgets.NewButton("Cancel", func() { thisRef.editor.close() })
 		thisRef.name.OnSubmit = func(string) { thisRef.submit() }
-		body := widgets.NewColumn(form, thisRef.filter.component(), spread(widgets.NewSpacer(), save, cancel).WithGap(8)).WithGap(10).WithPad(4)
+		body := widgets.NewColumn(form, thisRef.filter.component(), widgets.NewRow(widgets.NewStretch(), save, cancel).WithGap(8)).WithGap(10).WithPad(4)
 		thisRef.editor = f.newDialog("Sync Job", body, 560)
 	}
 	thisRef.draft.id = ""

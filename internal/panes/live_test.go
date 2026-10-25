@@ -16,6 +16,7 @@ import (
 	ui "goframework.io/desktop-ui"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
 )
@@ -66,6 +67,11 @@ func startLive(t *testing.T) *live {
 	ctx, quit := context.WithCancel(context.Background())
 	t.Cleanup(quit)
 	application := ui.New(ui.Options{Headless: true})
+	if pack := os.Getenv("COMMANDER_LOOK"); pack != "" {
+		// the look the features give the window (vscode-night for the
+		// dark theme), for frames that are the application's
+		application.SetTheme(style.ThemeOverride{Pack: pack})
+	}
 	caller := &liveCaller{}
 	a := app.New(ctx, application, app.APIs{
 		Files: api.NewFiles(caller), Jobs: api.NewJobs(caller), Terminals: api.NewTerminals(caller),
@@ -186,7 +192,7 @@ func (thisRef *live) drag(from, to paint2d.Point, via ...paint2d.Point) {
 func (thisRef *live) rowAt(pane string, i int) paint2d.Point {
 	list := thisRef.p.panes[pane].ui.list
 	b := widget.DeviceBounds(list)
-	return paint2d.Pt(b.Min.X+dp(list, 120), b.Min.Y+(float32(i)+0.5)*list.rowHeight()-list.offset)
+	return paint2d.Pt(b.Min.X+dp(list, 120), b.Min.Y+list.HeaderHeight()+(float32(i)+0.5)*list.rowHeight()-list.OffsetY)
 }
 
 func (thisRef *live) shot(name string) {
@@ -224,6 +230,9 @@ func TestLive(t *testing.T) {
 	})
 	l.p.panes[left].clearSelection()
 	l.shot("01-start")
+	if l.p.bars.connection.Color != colors.connected {
+		t.Error("the connection's dot is not the connected colour")
+	}
 
 	// the keyboard: Down moves the cursor, Enter goes in, Backspace up
 	// with the cursor on the folder it came from
@@ -261,6 +270,54 @@ func TestLive(t *testing.T) {
 	if focus := l.window.Focus(); focus != nil {
 		t.Errorf("%T took the focus", focus)
 	}
+	list.RequestFocus()
+
+	// Back's history: on a right-click, and on a press held (ToolItem's
+	// OnContext and OnHold); the hold does not go back
+	nav := l.p.panes[left].ui.nav
+	backAt := func() paint2d.Point {
+		r := nav.ItemRect(0)
+		o := widget.DeviceOrigin(nav)
+		return paint2d.Pt(o.X+r.Min.X+r.Dx()/2, o.Y+r.Min.Y+r.Dy()/2)
+	}
+	l.pump(600 * time.Millisecond)
+	l.click(backAt(), platform.ButtonRight, 0)
+	if l.window.Popup() == nil {
+		t.Error("no history on a right-click on Back")
+	}
+	l.shot("05-back-history")
+	l.key(platform.KeyEscape, 0, 0)
+	l.window.Inject(platform.Event{Kind: platform.EventMouseMove, Pos: backAt()})
+	l.window.Inject(platform.Event{Kind: platform.EventMouseDown, Pos: backAt(), Button: platform.ButtonLeft})
+	l.pump(800 * time.Millisecond)
+	if l.window.Popup() == nil {
+		t.Error("no history on Back held")
+	}
+	l.window.Inject(platform.Event{Kind: platform.EventMouseUp, Pos: backAt(), Button: platform.ButtonLeft})
+	l.pump(50 * time.Millisecond)
+	l.key(platform.KeyEscape, 0, 0)
+	if l.folder(left) != home {
+		t.Errorf("Back held went to %s", l.folder(left))
+	}
+	list.RequestFocus()
+
+	// the bookmarks menu: a bookmark's path under its name, its × (the
+	// row's own button, Right then Return) removing it
+	marks := func() int { return len(l.p.state().Bookmarks) }
+	had := marks()
+	l.p.bookmark(api.Place{Path: home + "/docs"}, "my docs")
+	l.until("the bookmark", func() bool { return marks() == had+1 })
+	if items := l.p.bookmarkItems(left); items[len(items)-1].Subtitle == "" || items[len(items)-1].Action == nil {
+		t.Errorf("the bookmark's row has no subtitle or no ×: %+v", items[len(items)-1])
+	}
+	tb := widget.DeviceBounds(l.p.panes[left].ui.tabs)
+	l.p.bookmarksMenu(left, paint2d.Pt(tb.Max.X-40, tb.Max.Y))
+	l.pump(50 * time.Millisecond)
+	l.shot("05-bookmarks")
+	l.key(platform.KeyEnd, 0, 0)
+	l.key(platform.KeyRight, 0, 0)
+	l.key(platform.KeyReturn, 0, 0)
+	l.until("the bookmark removed", func() bool { return marks() == had })
 	list.RequestFocus()
 
 	// a menu from the path bar, which a click does not focus, gives the
@@ -315,6 +372,29 @@ func TestLive(t *testing.T) {
 		t.Errorf("the cursor is on %q, want photos", l.cursor(left))
 	}
 	l.shot("04-selection")
+	// the ".." row is never selected
+	l.pump(600 * time.Millisecond)
+	l.click(l.rowAt(left, 0), platform.ButtonLeft, platform.ModCtrl)
+	if got := inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection); fmt.Sprint(got) != "[code docs empty photos]" || l.p.panes[left].view().Selection[".."] {
+		t.Errorf("after a Ctrl+click on .. the selection is %v", l.p.panes[left].view().Selection)
+	}
+	// the table's keys: the arrows move the cursor alone, Shift selects
+	// from where it was, Insert takes the cursor's row out and moves on
+	l.pump(600 * time.Millisecond)
+	l.click(l.rowAt(left, 1), platform.ButtonLeft, 0)
+	l.key(platform.KeyDown, 0, 0)
+	l.key(platform.KeyDown, 0, 0)
+	if l.cursor(left) != "empty" || len(l.p.panes[left].view().Selection) != 0 {
+		t.Errorf("Down twice: the cursor on %q, the selection %v", l.cursor(left), l.p.panes[left].view().Selection)
+	}
+	l.key(platform.KeyDown, 0, platform.ModShift)
+	if got := inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection); fmt.Sprint(got) != "[empty link-to-docs]" {
+		t.Errorf("Shift+Down selected %v", got)
+	}
+	l.key(platform.KeyInsert, 0, 0)
+	if got := inOrder(l.p.panes[left].rows, l.p.panes[left].view().Selection); fmt.Sprint(got) != "[empty]" || l.cursor(left) != "photos" {
+		t.Errorf("Insert: the selection %v, the cursor on %q", got, l.cursor(left))
+	}
 
 	// a right-click opens the entry's menu
 	l.click(l.rowAt(left, 2), platform.ButtonRight, 0)
@@ -400,12 +480,25 @@ func TestLive(t *testing.T) {
 	l.p.navigate(api.RightPane, api.Place{Path: home})
 
 	// a row dragged to the stash is stashed
-	stash := l.p.stash
+	stash := l.p.stash.bar
 	sb := widget.DeviceBounds(stash)
 	l.drag(l.rowAt(left, 2), paint2d.Pt(sb.Min.X+40, sb.Min.Y+sb.Dy()/2))
-	l.until("the stash", func() bool { return len(l.a.Mirror.State().Stash) == 1 })
+	l.until("the stash", func() bool { return len(l.a.Mirror.State().Stash) == 1 && len(stash.Chips()) == 1 })
 	l.shot("14-stashed")
-	l.p.apply("Stash", api.Command{ClearStash: true})
+	// a chip dragged onto the other pane asks how it goes there; its ×
+	// takes it out
+	l.p.navigate(api.RightPane, api.Place{Path: home + "/code"})
+	l.until("the right pane in code", func() bool { return filepath.Base(l.folder(api.RightPane)) == "code" })
+	l.drag(paint2d.Pt(sb.Min.X+30, sb.Min.Y+sb.Dy()/2), l.rowAt(api.RightPane, 4))
+	if l.window.Overlay() == nil {
+		t.Error("a chip dropped on the other pane asked nothing")
+	}
+	l.key(platform.KeyEscape, 0, 0)
+	l.p.navigate(api.RightPane, api.Place{Path: home})
+	stash.OnRemove(0)
+	l.until("the stash empty", func() bool { return len(l.a.Mirror.State().Stash) == 0 && len(stash.Chips()) == 0 })
+	l.a.Hooks.FocusPane(left)
+	l.until("the left pane", func() bool { return l.p.activePane() == left })
 
 	// an archive opens as a read-only folder
 	l.text("arch")
@@ -422,12 +515,22 @@ func TestLive(t *testing.T) {
 	l.key(platform.KeyT, 't', platform.ModCtrl)
 	l.until("a second tab", func() bool { return tabs() == before+1 })
 	strip := l.p.panes[left].ui.tabs
+	// a pinned tab goes first, with its pin beside its kind
+	second, _ := l.a.Mirror.Pane(left)
+	added := second.Tabs[len(second.Tabs)-1]
+	pin := func(on bool) { l.p.apply("Pin", api.Command{SetTab: &api.SetTab{Tab: added, Pinned: &on}}) }
+	pin(true)
+	l.until("the pinned tab first", func() bool {
+		first := strip.Tab(0)
+		return first.Data == added && first.Pinned && first.Mark == toolIcon("pin") && first.Icon == toolIcon("folder")
+	})
+	l.shot("16-pinned")
+	pin(false)
+	l.until("the tab unpinned", func() bool { return strip.Tab(strip.Len()-1).Data == added && !strip.Tab(strip.Len()-1).Pinned })
 	from := widget.DeviceBounds(strip)
 	to := widget.DeviceBounds(l.p.panes[api.RightPane].ui.tabs)
-	// out of the strip downwards (BrowserTabs tears a tab off only
-	// across the strip), then up onto the other pane's
-	l.drag(paint2d.Pt(from.Min.X+260, from.Min.Y+from.Dy()/2), paint2d.Pt(to.Min.X+300, to.Min.Y+to.Dy()/2),
-		paint2d.Pt(from.Min.X+260, from.Max.Y+80), paint2d.Pt(to.Min.X+300, to.Max.Y+80))
+	// sideways onto the other pane's strip
+	l.drag(paint2d.Pt(from.Min.X+260, from.Min.Y+from.Dy()/2), paint2d.Pt(to.Min.X+300, to.Min.Y+to.Dy()/2))
 	rightTabs := func() int { pane, _ := l.a.Mirror.Pane(api.RightPane); return len(pane.Tabs) }
 	l.until("the tab in the right pane", func() bool { return rightTabs() == 2 && tabs() == before })
 	l.shot("16-tab-moved")
@@ -461,6 +564,20 @@ func TestLive(t *testing.T) {
 	})
 	l.shot("17-size")
 
+	// sizing every folder puts the cover up; Escape calls it off and the
+	// keyboard comes back to the list
+	busy := l.p.panes[left].ui.busy
+	l.p.panes[left].computeAll()
+	if !busy.Busy() {
+		t.Error("no cover while the folders are sized")
+	}
+	l.shot("17-busy")
+	l.key(platform.KeyEscape, 0, 0)
+	l.until("the cover down", func() bool { return !busy.Busy() })
+	if focus := l.window.Focus(); focus != widget.Component(list) {
+		t.Errorf("after the cover the keyboard is on %T", focus)
+	}
+
 	// a terminal tab shows the pane's terminal host instead of the list
 	var shown, hidden string
 	l.a.Hooks.ShowTerminal = func(pane, tab string, host widget.Component) {
@@ -476,7 +593,7 @@ func TestLive(t *testing.T) {
 	}
 	l.p.apply("Tab", api.Command{ActivateTab: tab})
 	l.until("the terminal shown", func() bool { return shown == left+"/"+tab })
-	if l.p.panes[left].ui.listColumn.Visible() || !l.p.panes[left].ui.terminalBand.Visible() {
+	if l.p.panes[left].ui.busy.Visible() || !l.p.panes[left].ui.terminalBand.Visible() {
 		t.Error("the list shows beside a terminal tab")
 	}
 	l.shot("18-terminal")
@@ -524,6 +641,13 @@ func TestLiveBig(t *testing.T) {
 		l.window.Inject(platform.Event{Kind: platform.EventScroll, Pos: paint2d.Pt(at.X, at.Y+200), Scroll: paint2d.Pt(0, 3)})
 		l.pump(20 * time.Millisecond)
 	})
+	frame("Ctrl+A", func() { l.key(platform.KeyA, 'a', platform.ModCtrl) })
+	if n := len(l.p.panes[left].view().Selection); n != 100000 {
+		t.Errorf("Ctrl+A selected %d", n)
+	}
+	frame("Shift+Up over the selection", func() { l.key(platform.KeyUp, 0, platform.ModShift) })
+	frame("Home", func() { l.key(platform.KeyHome, 0, 0) })
+	l.p.panes[left].clearSelection()
 	frame("a sort by size", func() {
 		l.p.sortBy(left, "size")
 		l.until("the sort", func() bool { tab, _ := l.p.panes[left].folderTab(); return tab.Sort.Column == "size" })

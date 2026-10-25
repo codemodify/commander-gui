@@ -212,8 +212,7 @@ func (thisRef *panesUI) allTabsMenu(paneID string, at paint2d.Point) {
 			thisRef.apply("Tab", api.Command{ActivateTab: id})
 		})
 		if tab.Kind == api.FolderTab {
-			// the subtitle: the shortcut's place, at the row's right
-			one.Shortcut = tab.Display
+			one.Subtitle = tab.Display
 		}
 		menu = append(menu, one)
 	}
@@ -234,6 +233,11 @@ func (thisRef *panesUI) newTabMenu(paneID string, at paint2d.Point) {
 
 // bookmarksMenu: add or remove the folder shown, and the bookmarks.
 func (thisRef *panesUI) bookmarksMenu(paneID string, at paint2d.Point) {
+	thisRef.showMenu(at, thisRef.bookmarkItems(paneID)...)
+}
+
+// bookmarkItems are the bookmarks menu's rows.
+func (thisRef *panesUI) bookmarkItems(paneID string) []*widgets.MenuItem {
 	pane := thisRef.panes[paneID]
 	folder, ok := pane.folder()
 	bookmarks := thisRef.state().Bookmarks
@@ -255,17 +259,15 @@ func (thisRef *panesUI) bookmarksMenu(paneID string, at paint2d.Point) {
 	if len(bookmarks) == 0 {
 		menu = append(menu, disabled(item("", "(no bookmarks)", nil), true))
 	}
-	// MenuItem has no button at its right end (the web's ×): the
-	// bookmarks to remove are a submenu of their own
-	var removals []*widgets.MenuItem
+	// each bookmark: its name, its path under it, × removing it
 	for _, bookmark := range bookmarks {
 		shown := bookmark.Display
 		if shown == "" {
 			shown = bookmark.Place.Path
 		}
-		text := shown
+		text, subtitle := shown, ""
 		if bookmark.Name != "" && bookmark.Name != shown && bookmark.Name != bookmark.Place.Path {
-			text = bookmark.Name + " — " + shown
+			text, subtitle = bookmark.Name, shown
 		}
 		icon := "folder"
 		switch {
@@ -275,13 +277,14 @@ func (thisRef *panesUI) bookmarksMenu(paneID string, at paint2d.Point) {
 			icon = "pack"
 		}
 		place := bookmark.Place
-		menu = append(menu, item(icon, text, func() { thisRef.newTab(paneID, &place) }))
-		removals = append(removals, item("close", text, func() { thisRef.apply("Bookmark", api.Command{RemoveBookmark: &place}) }))
+		one := item(icon, text, func() { thisRef.newTab(paneID, &place) })
+		one.Subtitle = subtitle
+		one.Action = &widgets.MenuAction{Icon: toolIcon("close"), Tip: "Remove bookmark", OnClick: func() {
+			thisRef.apply("Bookmark", api.Command{RemoveBookmark: &place})
+		}}
+		menu = append(menu, one)
 	}
-	if len(removals) > 0 {
-		menu = append(menu, separator(), &widgets.MenuItem{Text: "remove bookmark", Icon: toolIcon("close"), Submenu: removals})
-	}
-	thisRef.showMenu(at, menu...)
+	return menu
 }
 
 // historyMenu is where Back or Forward can go (a right-click on them).

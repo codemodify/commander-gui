@@ -36,7 +36,6 @@ type live struct {
 	terminal map[string]*widgets.Stack
 	viewer   map[string]*widgets.Stack
 	home     string
-	notes    []platform.DesktopNotification
 	quit     context.CancelFunc
 }
 
@@ -46,6 +45,7 @@ func newLive(t *testing.T) *live {
 		t.Skip("COMMANDER_DEV names no daemon")
 	}
 	t.Setenv(platform.EnvTray, "fake")
+	t.Setenv(platform.EnvNotify, "fake")
 	t.Setenv("GOFRAMEWORK_DESKTOP_UI_ANIMATIONS", "0")
 	ctx, quit := context.WithCancel(context.Background())
 	application := ui.New(ui.Options{Headless: true, AppID: "commander"})
@@ -63,7 +63,6 @@ func newLive(t *testing.T) *live {
 		terminal: map[string]*widgets.Stack{}, viewer: map[string]*widgets.Stack{}}
 	a.Hooks.ViewerHost = func(pane string) widget.Component { return l.viewer[pane] }
 	l.features = start(a)
-	l.features.send = func(n platform.DesktopNotification) { l.notes = append(l.notes, n) }
 	columns := []widget.Component{}
 	for _, pane := range app.Panes {
 		l.terminal[pane] = widgets.NewStack()
@@ -132,6 +131,18 @@ func (thisRef *live) shot(name string) {
 	if err := thisRef.window.WritePNG(filepath.Join(folder, name+".png")); err != nil {
 		thisRef.t.Log(err)
 	}
+}
+
+// notes are the desktop notifications sent so far, at least n of them
+// (waited for): the notifier's fake keeps them (GOFRAMEWORK_DESKTOP_UI_NOTIFY=fake).
+func (thisRef *live) notes(n int) []platform.DesktopNotification {
+	thisRef.t.Helper()
+	thisRef.until("the notifier", 5*time.Second, func() bool { return thisRef.features.notifier != nil })
+	fake := thisRef.features.notifier.Fake()
+	if fake == nil {
+		thisRef.t.Fatal("the notifier is not the fake")
+	}
+	return fake.Await(n, 5*time.Second)
 }
 
 // key types a key.
@@ -383,6 +394,7 @@ func TestLiveConflict(t *testing.T) {
 	source := api.Place{Path: filepath.ToSlash(filepath.Join(l.home, "docs/readme.md"))}
 	target := api.Place{Path: filepath.ToSlash(filepath.Join(l.home, fmt.Sprintf("conflict-%d", time.Now().UnixNano())))}
 	l.call(func(ctx context.Context) error { return l.a.API.Files.Mkdir(ctx, target) })
+	t.Cleanup(func() { _ = os.RemoveAll(filepath.FromSlash(target.Path)) }) // the panes' live test lists the home
 	start := func() string {
 		var id string
 		l.call(func(ctx context.Context) error {
@@ -422,9 +434,8 @@ func TestLiveConflict(t *testing.T) {
 		t.Errorf("the copy ended %s, a question shown: %v", job.Phase, l.features.questions.showing != nil)
 	}
 	// the tray told both copies' ends
-	l.until("notifications", 5*time.Second, func() bool { return len(l.notes) >= 1 })
-	if !strings.Contains(l.notes[len(l.notes)-1].Title, "Copying done") {
-		t.Errorf("notification %+v", l.notes[len(l.notes)-1])
+	if notes := l.notes(1); len(notes) == 0 || !strings.Contains(notes[len(notes)-1].Title, "Copying done") {
+		t.Errorf("notifications %+v", notes)
 	}
 	l.call(func(ctx context.Context) error {
 		for _, id := range []string{second} {
@@ -456,8 +467,8 @@ func TestLiveTray(t *testing.T) {
 	if item.Icon().Image == idle {
 		t.Error("the icon did not change")
 	}
-	if len(l.notes) == 0 || l.notes[len(l.notes)-1].Priority != platform.PriorityHigh {
-		t.Errorf("no failure notified: %+v", l.notes)
+	if notes := l.notes(1); len(notes) == 0 || notes[len(notes)-1].Priority != platform.PriorityHigh {
+		t.Errorf("no failure notified: %+v", notes)
 	}
 	l.shot("tray-failed")
 	l.a.Hooks.ShowJobs()
@@ -493,6 +504,15 @@ func TestLiveDialogs(t *testing.T) {
 	l.features.settings.theme.OnChange(1)
 	l.until("the light look", 10*time.Second, func() bool { return l.ui.Theme().Pack == "light" })
 	shot("settings-light")
+	// the high-contrast themes in desktop-ui-themes-highcontrast's pair
+	l.features.settings.theme.Select(2)
+	l.features.settings.theme.OnChange(2)
+	l.until("High Contrast Black", 10*time.Second, func() bool { return l.ui.Theme().Pack == "win-highcontrast" })
+	shot("settings-highcontrast-dark")
+	l.features.settings.theme.Select(3)
+	l.features.settings.theme.OnChange(3)
+	l.until("High Contrast White", 10*time.Second, func() bool { return l.ui.Theme().Pack == "win-highcontrast-light" })
+	shot("settings-highcontrast-light")
 	l.features.settings.dialog.close()
 	if theme == "" {
 		theme = "dark"

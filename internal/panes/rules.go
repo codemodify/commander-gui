@@ -162,14 +162,21 @@ func history(tab api.Tab, forward bool) []historyStep {
 	return steps
 }
 
-// moveIndex is MoveTab's index for a tab dropped before the tab at drop
-// (drop = the count: at the end): within its own pane the tab leaves its
-// place first, so a drop to its right lands one lower.
-func moveIndex(samePane bool, from, drop int) int {
-	if samePane && from >= 0 && from < drop {
-		return drop - 1
+// tabIndex is MoveTab's index for a tab moved before the tab before (""
+// or a tab not there: after the last) among a pane's tabs in the
+// workspace's order, the moved tab taken out of them first.
+func tabIndex(tabs []string, moved, before string) int {
+	at := 0
+	for _, id := range tabs {
+		if id == moved {
+			continue
+		}
+		if id == before {
+			return at
+		}
+		at++
 	}
-	return drop
+	return at
 }
 
 // expandHome puts the home folder for a leading "~" in a typed path.

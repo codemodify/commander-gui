@@ -27,18 +27,14 @@ type draggedPlaces struct {
 	from   string
 }
 
-// dragRows is what a press on a row of a pane drags: the selection when
-// the row is in it, else the row.
-func (thisRef *panesUI) dragRows(pane *paneView, item *Item) *widget.Drag {
-	items := []*Item{item}
-	if view := pane.view(); view != nil && view.Selection[item.Key] {
-		items = pane.targets()
-	}
+// dragItems is a drag of a pane's rows: the table drags the selection
+// when the row pressed is in it, else the row.
+func (thisRef *panesUI) dragItems(pane *paneView, items []*Item) *widget.Drag {
 	places := make([]api.Place, len(items))
 	for i, one := range items {
 		places[i] = pane.placeOf(one)
 	}
-	name := item.Entry.Name
+	name := items[0].Entry.Name
 	if len(items) > 1 {
 		name = fmt.Sprintf("%d items", len(items))
 	}
