@@ -234,20 +234,21 @@ func (thisRef *connections) hostItems(pane string, hosts []api.Host, sftp bool) 
 	}
 	f := thisRef.features
 	items := []*widgets.MenuItem{}
+	// as the web's: the row opens the host's files (SFTP), its play
+	// button ("int") a terminal there in a new tab
 	for _, host := range hosts {
 		host := host
-		text := host.Alias
-		if where := strings.Trim(host.User+"@"+host.HostName, "@"); where != "" && where != host.Alias {
-			text += "    " + where
+		row := widgets.Item(host.Alias, nil)
+		row.Subtitle = strings.Trim(host.User+"@"+host.HostName, "@")
+		if sftp {
+			row.OnClick = func() { thisRef.openHost(pane, host) }
 		}
-		files := widgets.ItemIcon(icon("sftp"), "Files (SFTP)", func() { thisRef.openHost(pane, host) })
-		files.Disabled = !sftp
-		terminal := widgets.ItemIcon(icon("terminal"), "Terminal (new tab)", func() {
+		row.Action = &widgets.MenuAction{Icon: icon("play"), Tip: "Open in internal terminal (new tab)", OnClick: func() {
 			if f.a.Hooks.OpenTerminal != nil {
 				f.a.Hooks.OpenTerminal(pane, nil, host.Alias)
 			}
-		})
-		items = append(items, withSubmenu(widgets.Item(text, nil), []*widgets.MenuItem{files, terminal}))
+		}}
+		items = append(items, row)
 	}
 	return items
 }

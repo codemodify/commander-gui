@@ -119,4 +119,11 @@ var Keymap = []KeySection{
 }
 
 // FeatureMail is the "request a feature" mail, as a mailto: URI.
+// Site is the help's link (the web's help dialog header), PoweredBy its
+// footer's.
+const (
+	Site      = "https://codemodify.github.io/commander"
+	PoweredBy = "https://web9dot0.net"
+)
+
 const FeatureMail = "mailto:codemodify@linux.com?subject=REQ%3A%20new%20%5Bfix%20existing%5D%20feature%3A%20%5BFEATURE-NAME%5D&body=Hey%2C%20I%20like%20the%20commander%2C%20I%20would%20like%20to%20suggest%20to%0A%0A...%0A%0A"

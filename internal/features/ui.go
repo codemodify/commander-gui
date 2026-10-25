@@ -146,6 +146,16 @@ func iconButton(name, tooltip string, on func()) *widgets.IconButton {
 	return widgets.NewIconButton(icon(name), tooltip, on)
 }
 
+// linkTo is a link opened with the desktop's program for it (Window.OpenURI,
+// as Request Feature's mail).
+func (thisRef *features) linkTo(text, uri string) *widgets.LinkButton {
+	made := widgets.NewLinkButton(text, uri)
+	made.OnOpen = func(uri string) {
+		thisRef.a.Window.OpenURI(uri, func(err error) { thisRef.failed("Open "+uri, err) })
+	}
+	return made
+}
+
 // label is a label that wraps.
 func label(text string) *widgets.Label {
 	l := widgets.NewLabel(text)

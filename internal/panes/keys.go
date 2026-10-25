@@ -120,7 +120,7 @@ var paneKeys = map[chord]paneKey{
 			}
 		}
 	}},
-	{platform.KeyL, ctrlShift}: {"Ctrl+Shift+L", inPane, func(p *panesUI, id string, pane *paneView) { p.allTabsMenu(id, below(pane.ui.tabTools, 0)) }},
+	{platform.KeyL, ctrlShift}: {"Ctrl+Shift+L", inPane, func(p *panesUI, id string, pane *paneView) { p.allTabsMenu(id, pane.ui.allTabsAt()) }},
 	{platform.KeyF10, ctrlShift}: {"Ctrl+Shift+F10", inPane, func(p *panesUI, id string, pane *paneView) {
 		if tab, ok := pane.tab(); ok {
 			p.tabMenu(id, tab, p.tabPoint(id))

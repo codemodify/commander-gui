@@ -21,6 +21,8 @@ type paneWidgets struct {
 	// the tab row
 	tabBand  *widgets.Box
 	tabs     *widgets.BrowserTabs
+	allTabs  *widgets.ToolBar // the "All tabs" button, shown while the tabs overflow
+	tabStrip *tabStrip
 	tabTools *widgets.ToolBar
 	syncing  bool
 	// the path row
@@ -33,6 +35,7 @@ type paneWidgets struct {
 	filterBand        *widgets.Box
 	searchBand        *widgets.Box
 	filter, search    *widgets.TextField
+	filterClear       *widgets.ToolItem
 	matchCase         *widgets.ToolItem
 	searchTools       *widgets.ToolBar
 	list              *fileList
@@ -57,10 +60,13 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	p := pane.p
 	id := pane.id
 
-	// the tab row: the tabs, then all tabs, new tab, connections, bookmarks
+	// the tab row: the tabs, then all tabs (while they overflow), new tab,
+	// connections, bookmarks
 	thisRef.tabs = widgets.NewBrowserTabs()
 	thisRef.wireTabs()
 	overflow := tool("list", "All tabs", nil)
+	thisRef.allTabs = widgets.NewToolBar(overflow)
+	thisRef.allTabs.Floating = true
 	newTab := tool("tab-new", "New Tab", func() { p.activate(id); p.newTab(id, nil) })
 	newTab.OnContext = func(at paint2d.Point) { p.activate(id); p.newTabMenu(id, at) }
 	connections := tool("globe", "Connections Manager", func() {
@@ -71,13 +77,14 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	})
 	var tabTools *widgets.ToolBar
 	bookmarks := tool("bookmarks", "Bookmarks", nil)
-	bookmarks.OnClick = func() { p.activate(id); p.bookmarksMenu(id, below(tabTools, 3)) }
-	overflow.OnClick = func() { p.activate(id); p.allTabsMenu(id, below(tabTools, 0)) }
-	tabTools = widgets.NewToolBar(overflow, newTab, connections, bookmarks)
+	bookmarks.OnClick = func() { p.activate(id); p.bookmarksMenu(id, below(tabTools, 2)) }
+	overflow.OnClick = func() { p.activate(id); p.allTabsMenu(id, thisRef.allTabsAt()) }
+	tabTools = widgets.NewToolBar(newTab, connections, bookmarks)
 	tabTools.Floating = true
 	thisRef.tabTools = tabTools
-	tabRow := widgets.NewRow(thisRef.tabs, tabTools).WithGap(2).WithPadding(4, 2, 4, 0)
-	tabRow.AddFlex(thisRef.tabs, 1)
+	thisRef.tabStrip = newTabStrip(thisRef.tabs, thisRef.allTabs, 2)
+	tabRow := widgets.NewRow(thisRef.tabStrip, tabTools).WithGap(2).WithPadding(4, 2, 4, 0)
+	tabRow.AddFlex(thisRef.tabStrip, 1)
 	thisRef.tabBand = strip(tabRow, 0)
 
 	// the path row: the folder, its end kept in sight; Back and Forward
@@ -106,7 +113,6 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 
 	// the filter row and the search row
 	thisRef.filter = widgets.NewTextField("", "filter by name…", nil)
-	thisRef.filter.Clearable = true
 	thisRef.filter.OnChange = func(text string) {
 		if view := pane.view(); view != nil && view.Filter != text {
 			view.Filter = text
@@ -115,7 +121,19 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	}
 	thisRef.filter.OnSubmit = func(string) { pane.ui.list.RequestFocus() }
 	thisRef.filter.OnEscape = func() { pane.ui.list.RequestFocus() }
-	filterRow := widgets.NewRow(thisRef.filter).WithPadding(4, 2, 4, 1)
+	// Clear filter empties it and leaves the keyboard in it (the web's
+	// #filter-clear-*)
+	thisRef.filterClear = tool("close", "Clear filter", func() {
+		if view := pane.view(); view != nil {
+			view.Filter = ""
+			thisRef.filter.SetText("")
+			pane.scheduleArrange()
+		}
+		thisRef.filter.RequestFocus()
+	})
+	filterTools := widgets.NewToolBar(thisRef.filterClear)
+	filterTools.Floating = true
+	filterRow := widgets.NewRow(thisRef.filter, filterTools).WithGap(2).WithPadding(4, 2, 2, 1)
 	filterRow.AddFlex(thisRef.filter, 1)
 	thisRef.filterBand = strip(filterRow, style.EdgeBottom)
 	thisRef.filterBand.SetVisible(false)
@@ -304,6 +322,16 @@ func (thisRef *paneWidgets) renderTabs() {
 			strip.Select(i)
 		}
 	}
+}
+
+// allTabsAt is where the "All tabs" menu opens: under its button, or under
+// the strip's start while every tab fits (the button hidden), as the web's.
+func (thisRef *paneWidgets) allTabsAt() paint2d.Point {
+	if thisRef.allTabs.Visible() {
+		return below(thisRef.allTabs, 0)
+	}
+	b := widget.DeviceBounds(thisRef.tabs)
+	return paint2d.Pt(b.Min.X, b.Max.Y)
 }
 
 func (thisRef *paneWidgets) tabID(i int) string {

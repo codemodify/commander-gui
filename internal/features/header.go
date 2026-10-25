@@ -209,16 +209,24 @@ func (thisRef *features) compare() {
 
 // download asks for an HTTP(S) URL and starts a download job into the
 // active pane's folder (the daemon downloads one file over HTTP(S): no
-// FTP, no mirroring yet).
+// FTP, no mirroring yet). As the web's, a group per scheme, each its URL
+// and its Download button: FTP's shown dimmed, HTTP(s)'s the one that
+// works.
 type download struct {
 	features *features
 	dialog   *dialog
 	url      *widgets.TextField
+	ftpURL   *widgets.TextField
+	ftpStart *widgets.IconButton
+	ftp      *widgets.TipWrap
 	target   *widgets.Label
 	status   *widgets.Label
-	start    *widgets.Button
+	start    *widgets.IconButton
 	place    api.Place
 }
+
+// ftpOff is why the FTP group is dimmed (the web's title on it).
+const ftpOff = "FTP downloads are not supported by commanderd yet"
 
 var httpURL = regexp.MustCompile(`(?i)^https?://`)
 
@@ -238,21 +246,30 @@ func (thisRef *download) show() {
 		return
 	}
 	if thisRef.dialog == nil {
+		group := func(title string, url *widgets.TextField, start *widgets.IconButton) *widgets.Panel {
+			row := widgets.NewRow(url, start).WithGap(6).WithAlign(layout.AlignCenter)
+			row.AddFlex(url, 1)
+			return widgets.NewPanel(title, row)
+		}
+		thisRef.ftpURL = widgets.NewTextField("", "ftp://host/path/file or ftp://host/dir for mirror", nil)
+		thisRef.ftpURL.SetEnabled(false)
+		thisRef.ftpStart = iconButton("download", "Download", nil)
+		thisRef.ftpStart.SetEnabled(false)
+		thisRef.ftp = widgets.NewTip(ftpOff, group("FTP", thisRef.ftpURL, thisRef.ftpStart))
 		thisRef.url = widgets.NewTextField("", "https://host/path/file", nil)
 		thisRef.url.OnSubmit = func(string) { thisRef.submit() }
+		thisRef.start = iconButton("download", "Download", thisRef.submit)
+		http := group("HTTP(s)", thisRef.url, thisRef.start)
 		thisRef.target = widgets.NewLabel("")
+		thisRef.target.Bold = true
+		to := widgets.NewRow(dim("To:"), thisRef.target).WithGap(4).WithAlign(layout.AlignCenter)
+		to.AddFlex(thisRef.target, 1)
 		thisRef.status = widgets.NewLabel("")
 		thisRef.status.Tone = widgets.ToneDanger
-		thisRef.start = widgets.NewButton("Download", thisRef.submit)
-		thisRef.start.Icon = icon("download")
-		thisRef.start.Primary = true
 		cancel := widgets.NewButton("Cancel", func() { thisRef.dialog.close() })
-		form := widgets.NewForm()
-		form.AddRow("URL (HTTP, HTTPS)", thisRef.url)
-		form.AddRow("Into", thisRef.target)
-		footer := widgets.NewRow(thisRef.status, widgets.NewStretch(), thisRef.start, cancel).WithGap(8).WithAlign(layout.AlignCenter)
+		footer := widgets.NewRow(thisRef.status, widgets.NewStretch(), cancel).WithGap(8).WithAlign(layout.AlignCenter)
 		footer.AddFlex(thisRef.status, 1)
-		thisRef.dialog = f.newDialog("Download URL", widgets.NewColumn(form, footer).WithGap(10).WithPad(4), 520)
+		thisRef.dialog = f.newDialog("Download URL", widgets.NewColumn(to, thisRef.ftp, http, footer).WithGap(10).WithPad(4), 560)
 	}
 	thisRef.place = tab.Place
 	thisRef.target.SetText(model.DisplayOf(f.a.Mirror.State(), tab.Place))
@@ -295,10 +312,11 @@ func (thisRef *download) submit() {
 
 // --- help ---
 
-// help is the keymap.
+// help is the keymap, and the web's links: the site, Web 9.0.
 type help struct {
-	features *features
-	dialog   *dialog
+	features        *features
+	dialog          *dialog
+	site, poweredBy *widgets.LinkButton
 }
 
 func (thisRef *help) show() {
@@ -313,7 +331,12 @@ func (thisRef *help) show() {
 		}
 		closeButton := widgets.NewButton("Close", func() { thisRef.dialog.close() })
 		closeButton.Primary = true
-		body := widgets.NewColumn(widgets.NewHeightBoxShare(520, 0.8, widgets.NewScrollView(page)), widgets.NewRow(widgets.NewStretch(), closeButton)).WithGap(10)
+		// the web's two links: the site in its header, Web 9.0 in its footer
+		thisRef.site = thisRef.features.linkTo("codemodify.github.io/commander", model.Site)
+		thisRef.poweredBy = thisRef.features.linkTo("Web 9.0", model.PoweredBy)
+		top := widgets.NewRow(widgets.NewStretch(), thisRef.site)
+		bottom := widgets.NewRow(dim("powered by"), thisRef.poweredBy, widgets.NewStretch(), closeButton).WithGap(4).WithAlign(layout.AlignCenter)
+		body := widgets.NewColumn(top, widgets.NewHeightBoxShare(520, 0.8, widgets.NewScrollView(page)), bottom).WithGap(10)
 		thisRef.dialog = thisRef.features.newDialog("Keyboard shortcuts", body, 560)
 	}
 	thisRef.dialog.show()

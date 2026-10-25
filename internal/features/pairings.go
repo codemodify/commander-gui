@@ -240,6 +240,7 @@ func (thisRef *pairings) edit(pairing *api.Pairing, source, target api.Place, na
 		form.AddRow("Destination", thisRef.target)
 		form.AddRow("Every (minutes, 0: by hand)", thisRef.interval)
 		save := widgets.NewButton("Save", thisRef.submit)
+		save.Icon = icon("sync")
 		save.Primary = true
 		cancel := widgets.NewButton("Cancel", func() { thisRef.editor.close() })
 		thisRef.name.OnSubmit = func(string) { thisRef.submit() }

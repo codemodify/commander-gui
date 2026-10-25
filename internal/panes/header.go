@@ -2,6 +2,7 @@ package panes
 
 import (
 	"context"
+	"fmt"
 
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -21,6 +22,7 @@ type bars struct {
 	header, footer          *widgets.Box
 	stashLabel              *widgets.Label
 	connection, jobs, syncs *widgets.StatusDot
+	opsQ                    *widgets.Button // F9, "Ops Q (n)" while n jobs wait in the queue
 }
 
 func (thisRef *panesUI) buildHeader() widget.Component {
@@ -65,8 +67,13 @@ func (thisRef *panesUI) buildFooter() widget.Component {
 		made.SetWantsFocus(false)
 		return made
 	}
-	thisRef.bars.jobs = widgets.NewStatusDot(widgets.ToneMuted, "No jobs running")
-	thisRef.bars.syncs = widgets.NewStatusDot(widgets.ToneMuted, "No sync jobs running")
+	thisRef.bars.jobs = widgets.NewStatusDot(widgets.ToneMuted, "No operations running")
+	thisRef.bars.syncs = widgets.NewStatusDot(widgets.ToneMuted, "No sync job running")
+	thisRef.bars.opsQ = shortcut("F9", "Ops Q", func() {
+		if a.Hooks.ShowJobs != nil {
+			a.Hooks.ShowJobs()
+		}
+	})
 	content := widgets.NewRow(
 		shortcut("F1", "Props", func() { thisRef.properties(active(), nil) }),
 		shortcut("F2", "Rename", func() { thisRef.rename(active(), nil) }),
@@ -77,11 +84,7 @@ func (thisRef *panesUI) buildFooter() widget.Component {
 		shortcut("F7", "MkDir", func() { thisRef.make(active(), true) }),
 		shortcut("F8", "Delete", func() { thisRef.remove(active(), thisRef.panes[active()].targets(), false) }),
 		widgets.NewStretch(),
-		thisRef.bars.jobs, shortcut("F9", "Ops Q", func() {
-			if a.Hooks.ShowJobs != nil {
-				a.Hooks.ShowJobs()
-			}
-		}),
+		thisRef.bars.jobs, thisRef.bars.opsQ,
 		thisRef.bars.syncs, shortcut("F10", "Sync Jobs", func() {
 			if a.Hooks.ShowPairings != nil {
 				a.Hooks.ShowPairings()
@@ -106,12 +109,14 @@ func (thisRef *panesUI) renderBars() {
 	} else {
 		b.connection.Color, b.connection.Tip = colors.disconnected, "Connecting…"
 	}
-	jobs, syncs := false, false
+	jobs, syncs, waiting := false, false, 0
 	if state := a.Mirror.State(); state != nil {
 		for _, job := range state.Jobs {
 			switch job.Phase {
 			case api.Running, api.Planning, api.Asking, api.Paused:
 				jobs = true
+			case api.Queued:
+				waiting++
 			}
 		}
 		for _, pairing := range state.Pairings {
@@ -127,8 +132,16 @@ func (thisRef *panesUI) renderBars() {
 			dot.Color, dot.Tip = colors.fgDim, idle
 		}
 	}
-	activity(b.jobs, jobs, "Jobs running", "No jobs running")
-	activity(b.syncs, syncs, "Sync jobs running", "No sync jobs running")
+	activity(b.jobs, jobs, "Operations running", "No operations running")
+	activity(b.syncs, syncs, "Sync job running", "No sync job running")
+	opsQ := "Ops Q"
+	if waiting > 0 {
+		opsQ = fmt.Sprintf("Ops Q (%d)", waiting)
+	}
+	if b.opsQ.Text != opsQ {
+		b.opsQ.Text, b.opsQ.Tip = opsQ, "F9 — "+opsQ
+		b.opsQ.RequestLayout()
+	}
 	thisRef.stash.render()
 	invalidateAll(b.header)
 	invalidateAll(b.footer)

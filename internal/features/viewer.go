@@ -111,7 +111,7 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	v.title = widgets.NewLabel("")
 	v.title.Bold = true
 	v.meta = dim("")
-	closeButton := iconButton("close", "Close the viewer", func() { thisRef.close(pane) })
+	closeButton := iconButton("close", "Close (Ctrl+Q)", func() { thisRef.close(pane) })
 	header := widgets.NewRow(widgets.NewIconLabel(icon("eye"), ""), v.title, v.meta, closeButton).
 		WithGap(8).WithAlign(layout.AlignCenter)
 	header.AddFlex(v.title, 1)

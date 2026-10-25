@@ -193,6 +193,7 @@ func (thisRef *jobs) makeQueue() {
 	thisRef.runAll = widgets.NewButton("Run all", thisRef.startAll)
 	thisRef.runAll.Icon = icon("play")
 	thisRef.runAll.Primary = true
+	thisRef.runAll.Tip = "Run all queued (Alt+R)"
 	closeButton := widgets.NewButton("Close", func() { thisRef.queue.close() })
 	buttons := widgets.NewRow(dim("Alt+R runs every queued operation"), widgets.NewStretch(), thisRef.runAll, closeButton).
 		WithGap(8).WithAlign(layout.AlignCenter)
