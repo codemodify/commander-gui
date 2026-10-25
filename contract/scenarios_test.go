@@ -156,13 +156,14 @@ func TestScenarios(t *testing.T) {
 		UI       string   `json:"ui"`
 		Results  []result `json:"results"`
 		Coverage struct {
-			Has     []string `json:"has"`
-			Missing []string `json:"missing"`
+			Has     []string       `json:"has"`
+			Missing []string       `json:"missing"`
+			Waiting map[string]int `json:"waiting"`
 		} `json:"coverage"`
 	}{UI: UI, Results: results}
 	if given, err := Given(Repo()); err == nil {
 		coverage := Cover(contract, given)
-		out.Coverage.Has, out.Coverage.Missing = coverage.Has, coverage.Missing
+		out.Coverage.Has, out.Coverage.Missing, out.Coverage.Waiting = coverage.Has, coverage.Missing, coverage.Waiting
 	}
 	if out.Coverage.Missing == nil {
 		out.Coverage.Missing = []string{}
@@ -1218,8 +1219,14 @@ func (thisRef *driver) fill(id, text, pane string) error {
 		field.SetText("")
 		return thisRef.typeText(text)
 	case *widgets.ComboBox:
-		for i, item := range field.Items {
-			if strings.EqualFold(item, text) {
+		// the row whose value is the text: the box's values when it
+		// records them (a theme's name for its label), else its words
+		values := uiid.ValuesOf(field)
+		if values == nil {
+			values = field.Items
+		}
+		for i, value := range values {
+			if strings.EqualFold(value, text) && i < len(field.Items) {
 				field.Select(i)
 				thisRef.pump(120 * time.Millisecond)
 				return nil

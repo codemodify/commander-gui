@@ -140,11 +140,13 @@ func (thisRef *settings) choices(p program) (lines []string, current string) {
 func (thisRef *settings) make() {
 	f := thisRef.features
 	thisRef.themes = model.ThemeChoices(linkedPacks())
-	labels := []string{}
+	labels, names := []string{}, []string{}
 	for _, theme := range thisRef.themes {
-		labels = append(labels, theme.Label)
+		labels, names = append(labels, theme.Label), append(names, theme.ID)
 	}
-	thisRef.theme = uiid.Named("settings.theme", widgets.NewComboBox(labels, 0, nil))
+	// the rows show the looks' labels and stand for their names, as the
+	// workspace keeps them; a pick applies at once, as the web's
+	thisRef.theme = uiid.Values(uiid.Named("settings.theme", widgets.NewComboBox(labels, 0, nil)), names...)
 	thisRef.theme.OnChange = func(i int) {
 		if thisRef.painting || i < 0 || i >= len(thisRef.themes) {
 			return

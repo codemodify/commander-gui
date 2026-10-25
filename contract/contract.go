@@ -50,6 +50,13 @@ var NotApplicable = map[string]string{
 	"item:commands.captureKeys": "kept, dimmed: a desktop window has the keys anyway (no browser under it to let them through to)",
 }
 
+// Waiting are the contract's items the desktop lacks while it waits on a
+// goframework gap (commander/goframework-gaps.md), by the gap's number:
+// the contract's runner (commander-wui/contract/run.ts) fails on an item
+// missing that is not here, and TestCoverage on one here that the desktop
+// has or the contract no longer holds to it. None now.
+var Waiting = map[string]int{}
+
 // Contract is contract.json, the parts the desktop reads.
 type Contract struct {
 	Version int `json:"version"`
@@ -183,7 +190,7 @@ func Given(repo string) (map[string]map[string]bool, error) {
 				kind = "item"
 			case "ID":
 				kind = "any"
-			case "Of":
+			case "Of", "Values", "ValuesOf":
 				return true
 			}
 			for _, arg := range call.Args {
@@ -202,15 +209,17 @@ func Given(repo string) (map[string]map[string]bool, error) {
 
 // Coverage is the contract's items the desktop has and lacks, each
 // "kind:ID" (button, field, dialog, menu, item, setting, key, theme), and
-// those it leaves out (NotApplicable, the web's alone, the never shown).
+// those it leaves out (NotApplicable, the web's alone, the never shown);
+// Waiting, those of Missing that wait on a goframework gap, by its number.
 type Coverage struct {
 	Has, Missing []string
 	Left         map[string]string
+	Waiting      map[string]int
 }
 
 // Cover says which of the contract's items the desktop has.
 func Cover(contract *Contract, given map[string]map[string]bool) Coverage {
-	coverage := Coverage{Left: map[string]string{}}
+	coverage := Coverage{Left: map[string]string{}, Waiting: map[string]int{}}
 	part := func(id string) bool { return given["part"][id] || given["any"][id] }
 	item := func(id string) bool { return given["item"][id] || given["any"][id] }
 	mine := func(uis []string) bool { return len(uis) == 0 || slices.Contains(uis, UI) }
@@ -226,6 +235,9 @@ func Cover(contract *Contract, given map[string]map[string]bool) Coverage {
 			coverage.Has = append(coverage.Has, key)
 		default:
 			coverage.Missing = append(coverage.Missing, key)
+			if gap, waits := Waiting[key]; waits {
+				coverage.Waiting[key] = gap
+			}
 		}
 	}
 	dialogs := map[string]bool{}

@@ -26,16 +26,27 @@ func TestCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	coverage := Cover(contract, given)
-	t.Logf("has %d, missing %d, not applicable %d", len(coverage.Has), len(coverage.Missing), len(coverage.Left))
+	t.Logf("has %d, missing %d (%d waiting on goframework), not applicable %d", len(coverage.Has), len(coverage.Missing), len(coverage.Waiting), len(coverage.Left))
 	for _, key := range slices.Sorted(maps.Keys(coverage.Left)) {
 		t.Logf("  not applicable: %s (%s)", key, coverage.Left[key])
 	}
-	if len(coverage.Missing) > 0 {
-		t.Errorf("the desktop lacks %d of the contract's items:\n  %s", len(coverage.Missing), strings.Join(coverage.Missing, "\n  "))
+	var lacking []string
+	for _, key := range coverage.Missing {
+		if _, waits := Waiting[key]; !waits {
+			lacking = append(lacking, key)
+		}
+	}
+	if len(lacking) > 0 {
+		t.Errorf("the desktop lacks %d of the contract's items:\n  %s", len(lacking), strings.Join(lacking, "\n  "))
 	}
 	for key := range NotApplicable {
 		if _, left := coverage.Left[key]; !left {
 			t.Errorf("NotApplicable names %s, which the contract does not have", key)
+		}
+	}
+	for key, gap := range Waiting {
+		if _, waits := coverage.Waiting[key]; !waits {
+			t.Errorf("Waiting names %s (goframework #%d), which the desktop has or the contract does not hold to it", key, gap)
 		}
 	}
 }

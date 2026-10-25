@@ -86,6 +86,18 @@ func Box(box *widgets.MessageBox, dialog, field, ok, cancel string) *widgets.Mes
 	return box
 }
 
+// Values records what a combo box's rows stand for, row by row (a theme's
+// name for the label it shows), as the web's select keeps its options'
+// values: a scenario's fill picks the row by its value. It returns box.
+func Values(box *widgets.ComboBox, values ...string) *widgets.ComboBox {
+	choices.set(box, values)
+	return box
+}
+
+// ValuesOf is what a combo box's rows stand for (Values), nil when
+// nothing was recorded: its rows are their own values.
+func ValuesOf(box *widgets.ComboBox) []string { return choices.get(box) }
+
 // Of is the ID given to a tool, a menu row, a row's button or a component
 // ("" for none).
 func Of(thing any) string {
@@ -115,27 +127,29 @@ func walkAll(c widget.Component, fn func(widget.Component)) {
 	}
 }
 
-// registry keeps an ID for each thing of a kind while the thing lives: a
-// toolbar made again takes new tools, and the old ones' IDs go with them.
-type registry[T any] struct {
+// registry keeps an ID (or another value) for each thing of a kind while
+// the thing lives: a toolbar made again takes new tools, and the old ones'
+// IDs go with them.
+type registry[T, V any] struct {
 	lock sync.Mutex
-	ids  map[weak.Pointer[T]]string
+	ids  map[weak.Pointer[T]]V
 }
 
 var (
-	tools   registry[widgets.ToolItem]
-	rows    registry[widgets.MenuItem]
-	actions registry[widgets.MenuAction]
+	tools   registry[widgets.ToolItem, string]
+	rows    registry[widgets.MenuItem, string]
+	actions registry[widgets.MenuAction, string]
+	choices registry[widgets.ComboBox, []string]
 )
 
-func (thisRef *registry[T]) set(thing *T, id string) {
+func (thisRef *registry[T, V]) set(thing *T, id V) {
 	if thing == nil {
 		return
 	}
 	key := weak.Make(thing)
 	thisRef.lock.Lock()
 	if thisRef.ids == nil {
-		thisRef.ids = map[weak.Pointer[T]]string{}
+		thisRef.ids = map[weak.Pointer[T]]V{}
 	}
 	_, had := thisRef.ids[key]
 	thisRef.ids[key] = id
@@ -145,15 +159,15 @@ func (thisRef *registry[T]) set(thing *T, id string) {
 	}
 }
 
-func (thisRef *registry[T]) drop(key weak.Pointer[T]) {
+func (thisRef *registry[T, V]) drop(key weak.Pointer[T]) {
 	thisRef.lock.Lock()
 	delete(thisRef.ids, key)
 	thisRef.lock.Unlock()
 }
 
-func (thisRef *registry[T]) get(thing *T) string {
+func (thisRef *registry[T, V]) get(thing *T) (id V) {
 	if thing == nil {
-		return ""
+		return id
 	}
 	thisRef.lock.Lock()
 	defer thisRef.lock.Unlock()
