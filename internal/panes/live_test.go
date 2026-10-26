@@ -134,10 +134,11 @@ func (thisRef *live) pump(d time.Duration) {
 	thisRef.app.PumpOnce()
 }
 
-// until runs the loop until ok, for at most ten seconds.
+// until runs the loop until ok, for at most ten seconds (raceSlowdown
+// times that under the race detector).
 func (thisRef *live) until(what string, ok func() bool) {
 	thisRef.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(10 * time.Second * raceSlowdown)
 	for !ok() {
 		if time.Now().After(deadline) {
 			thisRef.shot("timeout")

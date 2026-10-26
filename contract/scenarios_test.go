@@ -77,8 +77,8 @@ type result struct {
 
 // verbs are the steps' names (commander-wui's contract/scenario.ts).
 var verbs = []string{
-	"go", "activate", "cursor", "press", "type", "fill", "click", "pick",
-	"expectPlace", "expectRow", "expectNoRow", "expectOrder", "expectCursor", "expectDialog", "expectNoDialog", "expectMenu", "expectNoMenu",
+	"go", "activate", "cursor", "press", "type", "fill", "click", "pick", "dragTab",
+	"expectPlace", "expectRow", "expectNoRow", "expectOrder", "expectCursor", "expectSelection", "expectDialog", "expectNoDialog", "expectMenu", "expectNoMenu",
 	"expectMenuItem", "expectButton", "expectTabs", "expectFile", "expectNoFile", "expectViewer", "expectSetting", "expectTheme", "expectTerminal",
 }
 
@@ -479,6 +479,38 @@ func center(r paint2d.Rect, origin paint2d.Point) paint2d.Point {
 	return paint2d.Pt(origin.X+(r.Min.X+r.Max.X)/2, origin.Y+(r.Min.Y+r.Max.Y)/2)
 }
 
+// drag presses the left button at from, moves to to in steps, and lets go
+// there, as a person drags: a drag the window hands to the system (a tab
+// onto the other pane's strip) is carried by the headless "desktop", which
+// the driver moves and drops as a compositor would.
+func (thisRef *driver) drag(from, to paint2d.Point) {
+	if since := time.Since(thisRef.lastClick); since < 700*time.Millisecond {
+		thisRef.pump(700*time.Millisecond - since)
+	}
+	w := thisRef.window
+	w.Inject(platform.Event{Kind: platform.EventMouseMove, Pos: from})
+	thisRef.application.PumpOnce()
+	w.Inject(platform.Event{Kind: platform.EventMouseDown, Pos: from, Button: platform.ButtonLeft})
+	thisRef.pump(20 * time.Millisecond)
+	for i := 1; i <= 12; i++ {
+		at := paint2d.Pt(from.X+(to.X-from.X)*float32(i)/12, from.Y+(to.Y-from.Y)*float32(i)/12)
+		w.Inject(platform.Event{Kind: platform.EventMouseMove, Pos: at, Button: platform.ButtonLeft})
+		if surface, ok := w.Surface().(*platform.Offscreen); ok && surface.Dragging() {
+			surface.SimulateDragOver(at)
+		}
+		thisRef.pump(10 * time.Millisecond)
+	}
+	if surface, ok := w.Surface().(*platform.Offscreen); ok && surface.Dragging() {
+		surface.SimulateDragOver(to)
+		thisRef.pump(20 * time.Millisecond)
+		surface.SimulateDragDrop(to)
+	} else {
+		w.Inject(platform.Event{Kind: platform.EventMouseUp, Pos: to, Button: platform.ButtonLeft})
+	}
+	thisRef.lastClick, thisRef.lastAt = time.Now(), to
+	thisRef.pump(150 * time.Millisecond)
+}
+
 // --- what the window shows --------------------------------------------------------
 
 // paneRoot is a pane's section (the panes name it "pane.<id>").
@@ -668,6 +700,34 @@ func (thisRef *driver) rows(pane string) []string {
 		names[i] = table.CellText(i, max(table.SearchColumn, 0))
 	}
 	return names
+}
+
+// selection are the names of a pane's selected rows, in the list's order.
+func (thisRef *driver) selection(pane string) []string {
+	table := thisRef.table(pane)
+	if table == nil || table.CellText == nil {
+		return nil
+	}
+	names := []string{}
+	for _, row := range table.SelectedRows() {
+		if row >= 0 && row < table.RowCount {
+			names = append(names, table.CellText(row, max(table.SearchColumn, 0)))
+		}
+	}
+	return names
+}
+
+// tabTitles are a pane's tabs' titles, in the strip's order.
+func (thisRef *driver) tabTitles(pane string) []string {
+	strip := thisRef.tabs(pane)
+	if strip == nil {
+		return nil
+	}
+	titles := make([]string, strip.Len())
+	for i := range titles {
+		titles[i] = strip.Tab(i).Title
+	}
+	return titles
 }
 
 func (thisRef *driver) cursorName(pane string) string {
@@ -990,6 +1050,42 @@ func (thisRef *driver) step(step map[string]any) error {
 		}
 		return thisRef.pick(id, label, timeout)
 
+	case "dragTab":
+		title, err := text("dragTab")
+		if err != nil {
+			return err
+		}
+		onto, _ := step["onto"].(string)
+		if onto == "" {
+			onto = pane
+		}
+		at := -1
+		if n, ok := step["at"].(float64); ok {
+			at = int(n)
+		}
+		from := -1
+		if err := thisRef.until("the tab "+title, timeout, func() bool { from = slices.Index(thisRef.tabTitles(pane), title); return from >= 0 },
+			func() string { return fmt.Sprintf("%q", thisRef.tabTitles(pane)) }); err != nil {
+			return err
+		}
+		strip, target := thisRef.tabs(pane), thisRef.tabs(onto)
+		if target == nil || target.Len() == 0 {
+			return errors.New("no tab strip in the " + onto + " pane")
+		}
+		grab := center(strip.TabRect(from), widget.DeviceOrigin(strip))
+		// before the tab at "at": its left edge; after the last: the last's right edge
+		edge := dp(target, 6)
+		var to paint2d.Point
+		if at >= 0 && at < target.Len() {
+			box := target.TabRect(at)
+			to = widget.DeviceOrigin(target).Add(paint2d.Pt(box.Min.X+edge, (box.Min.Y+box.Max.Y)/2))
+		} else {
+			box := target.TabRect(target.Len() - 1)
+			to = widget.DeviceOrigin(target).Add(paint2d.Pt(box.Max.X-edge, (box.Min.Y+box.Max.Y)/2))
+		}
+		thisRef.drag(grab, to)
+		return nil
+
 	case "expectPlace":
 		want, err := text("expectPlace")
 		if err != nil {
@@ -1035,6 +1131,16 @@ func (thisRef *driver) step(step map[string]any) error {
 			return err
 		}
 		return thisRef.until("the cursor on "+name, timeout, func() bool { return thisRef.cursorName(pane) == name }, func() string { return thisRef.cursorName(pane) })
+
+	case "expectSelection":
+		want := []string{}
+		for _, one := range step["expectSelection"].([]any) {
+			want = append(want, fmt.Sprint(one))
+		}
+		slices.Sort(want)
+		now := func() []string { names := thisRef.selection(pane); slices.Sort(names); return names }
+		return thisRef.until(fmt.Sprintf("the selection %q", want), timeout, func() bool { return slices.Equal(now(), want) },
+			func() string { return fmt.Sprintf("%q", now()) })
 
 	case "expectDialog", "expectNoDialog":
 		id, _ := step[verb].(string)
@@ -1110,6 +1216,11 @@ func (thisRef *driver) step(step map[string]any) error {
 				return err
 			}
 		}
+		var titles []string
+		list, withTitles := step["titles"].([]any)
+		for _, one := range list {
+			titles = append(titles, fmt.Sprint(one))
+		}
 		now := func() (int, string) {
 			strip := thisRef.tabs(pane)
 			if strip == nil {
@@ -1121,10 +1232,13 @@ func (thisRef *driver) step(step map[string]any) error {
 			}
 			return strip.Len(), title
 		}
-		return thisRef.until(fmt.Sprintf("%d tabs %s", count, active), timeout, func() bool {
+		return thisRef.until(fmt.Sprintf("%d tabs %s %q", count, active, titles), timeout, func() bool {
 			n, title := now()
-			return n == count && (active == "" || title == active)
-		}, func() string { n, title := now(); return fmt.Sprintf("%d tabs, %q shown", n, title) })
+			return n == count && (active == "" || title == active) && (!withTitles || slices.Equal(thisRef.tabTitles(pane), titles))
+		}, func() string {
+			n, title := now()
+			return fmt.Sprintf("%d tabs, %q shown, %q", n, title, thisRef.tabTitles(pane))
+		})
 
 	case "expectFile", "expectNoFile":
 		path := filepath.Join(thisRef.session.Home, fmt.Sprint(step[verb]))
