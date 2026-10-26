@@ -390,7 +390,7 @@ func (thisRef *panesUI) make(paneID string, isFolder bool) {
 	if isFolder {
 		title, what = "New folder name", "New folder"
 	}
-	thisRef.input(title, "", "Create", func(name string) {
+	thisRef.input(title, "", func(name string) {
 		place := child(folder, name)
 		thisRef.a.Go(func(ctx context.Context) error {
 			if isFolder {
@@ -418,7 +418,7 @@ func (thisRef *panesUI) rename(paneID string, item *Item) {
 		return
 	}
 	place := pane.placeOf(item)
-	thisRef.input(`Rename "`+item.Entry.Name+`"`, item.Entry.Name, "Rename", func(name string) {
+	thisRef.input(`Rename "`+item.Entry.Name+`"`, item.Entry.Name, func(name string) {
 		if name == item.Entry.Name {
 			return
 		}
@@ -470,7 +470,7 @@ func (thisRef *panesUI) symlink(paneID string, items []*Item) {
 		return
 	}
 	item := items[0]
-	thisRef.input(`Symbolic link to "`+item.Entry.Name+`"`, item.Entry.Name+".link", "Create", func(name string) {
+	thisRef.input(`Symbolic link to "`+item.Entry.Name+`"`, item.Entry.Name+".link", func(name string) {
 		request := api.SymlinkRequest{Place: child(folder, name), Target: pane.placeOf(item).Path}
 		thisRef.a.Go(func(ctx context.Context) error { return thisRef.a.API.Files.Symlink(ctx, request) }, func(err error) {
 			if err != nil {

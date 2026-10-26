@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
@@ -12,6 +13,7 @@ import (
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/widget"
 
 	// every look desktop-ui has: Settings → theme offers them all
 	_ "goframework.io/desktop-ui-themes-all"
@@ -35,7 +37,7 @@ var programs = []program{
 	{"terminal", "launch.terminal", "Terminal", "{folder}", []string{"alacritty --working-directory {folder}", "kitty --directory {folder}",
 		"konsole --workdir {folder}", "gnome-terminal --working-directory={folder}"},
 		[3]string{uiid.ID("settings.terminal"), uiid.ID("settings.terminalAdd"), uiid.ID("settings.terminalRemove")}},
-	{"compare", "launch.compare", "Compare", "{path} {path2}", []string{"meld {path} {path2}", "kdiff3 {path} {path2}", "diffuse {path} {path2}"},
+	{"compare", "launch.compare", "Compare tool", "{path} {path2}", []string{"meld {path} {path2}", "kdiff3 {path} {path2}", "diffuse {path} {path2}"},
 		[3]string{uiid.ID("settings.compare"), uiid.ID("settings.compareAdd"), uiid.ID("settings.compareRemove")}},
 }
 
@@ -158,7 +160,16 @@ func (thisRef *settings) make() {
 	for _, p := range programs {
 		p := p
 		combo := uiid.Named(p.ui[0], widgets.NewComboBox(nil, 0, nil))
-		combo.Tip = "a command line; " + p.hint + " stand for the file(s) or the folder"
+		// the web's tips: what the command line's {…} stand for; the
+		// buttons' "Add viewer", "Remove selected compare tool"
+		name, stands := p.kind, "file"
+		switch p.kind {
+		case "compare":
+			name, stands = "compare tool", "files"
+		case "terminal":
+			stands = "file's folder"
+		}
+		combo.Tip = "a command line; " + p.hint + " stand for the " + stands
 		combo.OnChange = func(i int) {
 			if thisRef.painting {
 				return
@@ -170,8 +181,8 @@ func (thisRef *settings) make() {
 			}
 			thisRef.set(setting(p.setting, value))
 		}
-		add := uiid.Named(p.ui[1], iconButton("file-new", "Add a "+p.kind, func() { thisRef.addProgram(p) }))
-		remove := uiid.Named(p.ui[2], iconButton("trash", "Remove the one chosen", func() {
+		add := uiid.Named(p.ui[1], iconButton("file-new", "Add "+name, func() { thisRef.addProgram(p) }))
+		remove := uiid.Named(p.ui[2], iconButton("trash", "Remove selected "+name, func() {
 			lines, current := thisRef.choices(p)
 			i := combo.Selected
 			if i <= 0 || i-1 >= len(lines) {
@@ -190,7 +201,7 @@ func (thisRef *settings) make() {
 		form.AddRow(p.label, row)
 		thisRef.programs = append(thisRef.programs, combo)
 	}
-	thisRef.doubleClick = uiid.Named("settings.doubleClick", widgets.NewCheckbox("Double-click opens the file (else: the cursor only)", false, nil))
+	thisRef.doubleClick = uiid.Named("settings.doubleClick", widgets.NewCheckbox("Double-click opens file with the OS default application", false, nil))
 	thisRef.doubleClick.OnInput = func(on bool) {
 		value := "false"
 		if on {
@@ -198,7 +209,7 @@ func (thisRef *settings) make() {
 		}
 		thisRef.set(setting(model.DoubleClickKey, value))
 	}
-	form.AddRow("Double-click", thisRef.doubleClick)
+	form.AddRow("", thisRef.doubleClick)
 
 	types := widgets.NewForm()
 	for _, group := range model.Groups {
@@ -206,7 +217,7 @@ func (thisRef *settings) make() {
 		field := uiid.Named(groupIDs[group.Name][0], widgets.NewTextField("", model.GroupDefaults[group.Name], nil))
 		field.OnSubmit = func(text string) { thisRef.setGroup(group.Name, text) }
 		field.OnFocusLost = func() { thisRef.setGroup(group.Name, field.Text) }
-		reset := uiid.Named(groupIDs[group.Name][1], iconButton("refresh", "Reset "+group.Label, func() {
+		reset := uiid.Named(groupIDs[group.Name][1], iconButton("refresh", "Reset "+group.Label+" to defaults", func() {
 			field.SetText(model.GroupDefaults[group.Name])
 			thisRef.set(setting(model.GroupKey(group.Name), ""))
 		}))
@@ -216,21 +227,28 @@ func (thisRef *settings) make() {
 		thisRef.groups[group.Name] = field
 	}
 	thisRef.custom = uiid.Named("settings.customGroups", widgets.NewColumn().WithGap(4))
-	addGroup := uiid.Named("settings.addGroup", widgets.NewButton("Add a group…", thisRef.addGroup))
+	// the web's: the add button and its words (it says what a custom
+	// group takes)
+	addGroup := uiid.Named("settings.addGroup", widgets.NewButton(`Add custom group (extensions only — folder-name matching is in "Coding folders")`, thisRef.addGroup))
 	addGroup.Icon = icon("file-new")
+	addGroup.Tip = "Add custom group"
 	thisRef.sources = uiid.Named("settings.plugins", widgets.NewColumn().WithGap(4))
-	closeButton := uiid.Named("settings.close", widgets.NewButton("Close", func() { thisRef.dialog.close() }))
-	closeButton.Primary = true
-	page := widgets.NewColumn(
-		widgets.NewPanel("General", form),
-		widgets.NewPanel("File types (the Exclude filters)", types, thisRef.custom, widgets.NewRow(addGroup, widgets.NewStretch())),
-		widgets.NewPanel("Sources", thisRef.sources),
-	).WithGap(10)
-	// the web's footer: "powered by Web 9.0", Close
+	// the web's, top to bottom: the theme, the programs, double-click;
+	// the copy-filter file types; the plugins
+	// (the card scrolls them)
+	page := []widget.Component{
+		form,
+		widgets.NewPanel(`Copy-filter file types (comma-separated; extensions for file groups, folder names for "Coding folders" — no leading dot)`, types, thisRef.custom, widgets.NewRow(addGroup, widgets.NewStretch())),
+		widgets.NewPanel("Plugins", thisRef.sources),
+	}
+	// the web's button bar: "powered by Web 9.0" at the left, Close (the
+	// default) at the right
 	poweredBy := uiid.Named("settings.web90", f.linkTo("Web 9.0", model.PoweredBy))
-	footer := widgets.NewRow(dim("powered by"), poweredBy, widgets.NewStretch(), closeButton).WithGap(4).WithAlign(layout.AlignCenter)
-	body := widgets.NewColumn(widgets.NewHeightBoxShare(560, 0.8, widgets.NewScrollView(page)), footer).WithGap(10)
-	thisRef.dialog = f.newDialog(uiid.ID("settings"), "Settings", body, 640)
+	closeButton := uiid.Named("settings.close", card.Button("", "Close", true, func() { thisRef.dialog.close() }))
+	thisRef.dialog = f.newDialog(uiid.ID("settings"), "Settings", true, 640, page...)
+	thisRef.dialog.overlay.InitialFocus = thisRef.theme
+	thisRef.dialog.card.SetMaxWidth(880)
+	thisRef.dialog.foot([]widget.Component{widgets.NewRow(dim("powered by"), poweredBy).WithGap(4).WithAlign(layout.AlignCenter)}, closeButton)
 }
 
 // show is ShowSettings.
@@ -315,8 +333,19 @@ func (thisRef *settings) addProgram(p program) {
 	if len(p.defaults) > 0 {
 		example = p.defaults[0]
 	}
+	stands, what := "stands", "the file"
+	if strings.Contains(p.hint, " ") {
+		stands = "stand"
+	}
+	switch p.kind {
+	case "compare":
+		what = "the two places"
+	case "terminal":
+		what = "the folder"
+	}
+	// the web's words (commander-wui's uitable.ts, input.addProgram)
 	f.input("Add "+p.kind+" (a command line)",
-		"The program and its arguments, as a shell reads them; "+p.hint+" stand(s) for the place(s).\ne.g. "+example, "",
+		"The program and its arguments, as a shell reads them; "+p.hint+" "+stands+" for "+what+".\ne.g. "+example, "",
 		func(line string) {
 			argv, err := model.ParseCommandLine(line)
 			if err != nil {
@@ -338,7 +367,7 @@ func (thisRef *settings) addProgram(p program) {
 
 func (thisRef *settings) addGroup() {
 	f := thisRef.features
-	f.input("Custom group", "Its name: lowercase, no spaces (fonts, research)", "", func(raw string) {
+	f.input("Custom group name (lowercase, no spaces — e.g. fonts, research)", "", "", func(raw string) {
 		name := strings.ToLower(strings.TrimSpace(raw))
 		if !model.ValidGroupName(name) {
 			f.info("Invalid group name: use lowercase letters/digits/underscore/dash, and don't reuse a built-in name")

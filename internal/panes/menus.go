@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/codemodify/commander-gui/internal/app"
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -165,12 +166,9 @@ func (thisRef *panesUI) tabMenu(paneID string, tab api.Tab, at paint2d.Point) {
 		uiid.Item("tab.rename", item("edit", "rename", func() {
 			// an empty title gives the tab its folder's name back, so the
 			// field may be left empty here
-			uiid.Box(widgets.Prompt(thisRef.root, "Tab title (empty: the folder's name)", "", tab.Title, func(text string, ok bool) {
-				if ok {
-					title := strings.TrimSpace(text)
-					thisRef.apply("Rename tab", api.Command{SetTab: &api.SetTab{Tab: tab.ID, Title: &title}})
-				}
-			}), "input", "input.text", "input.ok", "input.cancel")
+			card.Input(thisRef.root, "Tab title (empty: the folder's name)", "", tab.Title, true, func(title string) {
+				thisRef.apply("Rename tab", api.Command{SetTab: &api.SetTab{Tab: tab.ID, Title: &title}})
+			})
 		})),
 	}
 	if isFolder {
@@ -301,7 +299,7 @@ func (thisRef *panesUI) cdInto(paneID string) {
 	if ok && onDisk(folder) {
 		initial = folder.Path
 	}
-	thisRef.input("CD into folder", initial, "Go", func(typed string) {
+	thisRef.input("CD into folder", initial, func(typed string) {
 		var home api.Place
 		thisRef.a.Go(func(ctx context.Context) error {
 			var err error

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
@@ -422,7 +423,10 @@ func (thisRef *terminals) upload(entry *terminalEntry, places []api.Place) {
 		s = "s"
 	}
 	list := widgets.NewTextView(strings.Join(lines, "\n"), "")
-	d := f.newDialog(uiid.ID("upload"), "Upload", widgets.NewColumn(label(fmt.Sprintf("Transferring %d file%s…", len(places), s)), widgets.NewHeightBox(120, list)).WithGap(8), 420)
+	// the web's: Uploading, no × (it goes when the upload ends), the
+	// count, the places
+	d := f.newDialog(uiid.ID("upload"), "Uploading", false, 360, label(fmt.Sprintf("Transferring %d file%s…", len(places), s)), widgets.NewHeightBox(120, list))
+	d.card.SetMaxWidth(card.Words)
 	d.show()
 	f.a.Go(func(ctx context.Context) error {
 		_, err := f.a.API.Terminals.Upload(ctx, api.TerminalUpload{Terminal: entry.terminal, Places: places})

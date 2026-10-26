@@ -3,34 +3,35 @@ package features
 import (
 	"time"
 
-	"github.com/codemodify/commander-gui/internal/uiid"
+	"github.com/codemodify/commander-gui/internal/card"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/widget"
 )
 
-// dialog is a modal card over the window's content, as the web
-// renderer's <dialog>s: a window-framed panel with a title and a close
-// button, Escape closing it. onClose runs whenever it goes, by the person
-// or by the code.
+// dialog is a modal card over the window's content, laid out as the web
+// renderer's <dialog>s (package card): a window-framed panel with a title
+// and (closable) a close button, its items top to bottom, its button bar;
+// Escape closing it. onClose runs whenever it goes, by the person or by
+// the code.
 type dialog struct {
 	features *features
+	card     *card.Card
 	overlay  *widgets.Overlay
 	panel    *widgets.Panel
 	open     bool
 	onClose  func()
 }
 
-// newDialog makes a dialog round body, at least minWidth wide (1x pixels),
-// the dialog the contract names id (its overlay named so).
-func (thisRef *features) newDialog(id, title string, body widget.Component, minWidth float32) *dialog {
+// newDialog makes a dialog of items (top to bottom), at least minWidth
+// wide (1x pixels), with a × in its caption when closable: the dialog the
+// contract names id (its overlay named so). foot sets its button bar.
+func (thisRef *features) newDialog(id, title string, closable bool, minWidth float32, items ...widget.Component) *dialog {
 	d := &dialog{features: thisRef}
-	d.panel = widgets.NewPanel(title, body)
-	d.panel.Window = true
-	d.panel.Raised = true
-	d.panel.OnClose = d.close
-	d.overlay = uiid.Named(id, widgets.NewOverlay(d.panel))
-	d.overlay.Modal = true
-	d.overlay.MinCardW = minWidth
+	d.card = card.New(id, title, closable, minWidth, items...)
+	d.panel, d.overlay = d.card.Panel, d.card.Overlay
+	if closable {
+		d.panel.OnClose = d.close
+	}
 	d.overlay.OnClose = func() {
 		if !d.open {
 			return
@@ -41,6 +42,13 @@ func (thisRef *features) newDialog(id, title string, body widget.Component, minW
 		}
 	}
 	return d
+}
+
+// foot sets the button bar: left's at the left, right's at the right, in
+// the order given (the web's: the cancel, then the primary at the far
+// right).
+func (thisRef *dialog) foot(left []widget.Component, right ...widget.Component) {
+	thisRef.card.Foot(left, right...)
 }
 
 // show puts the dialog up (again).
@@ -94,7 +102,7 @@ func (thisRef *features) content() widget.Component {
 // info tells the person something, until they close it.
 func (thisRef *features) info(message string) {
 	if content := thisRef.content(); content != nil {
-		uiid.Box(widgets.Info(content, "commander", message, nil), "info", "", "info.ok", "")
+		card.Info(content, message)
 	}
 }
 
@@ -108,25 +116,15 @@ func (thisRef *features) failed(what string, err error) {
 // confirm asks a yes or no question; yes runs on OK.
 func (thisRef *features) confirm(message string, yes func()) {
 	if content := thisRef.content(); content != nil {
-		uiid.Box(widgets.Confirm(content, "Confirm", message, func(ok bool) {
-			if ok {
-				yes()
-			}
-		}), "confirm", "", "confirm.ok", "confirm.cancel")
+		card.Confirm(content, message, yes)
 	}
 }
 
 // input asks for a line of text; done runs with it trimmed, never empty.
 func (thisRef *features) input(title, message, initial string, done func(string)) {
-	content := thisRef.content()
-	if content == nil {
-		return
+	if content := thisRef.content(); content != nil {
+		card.Input(content, title, message, initial, false, done)
 	}
-	uiid.Box(widgets.PromptFor(content, title, message, widgets.MessageBoxInput{Text: initial, Required: true}, func(text string, ok bool) {
-		if ok && text != "" {
-			done(text)
-		}
-	}), "input", "input.text", "input.ok", "input.cancel")
 }
 
 // toast shows a short note in the window's corner; errors stay longer.
@@ -170,4 +168,13 @@ func dim(text string) *widgets.Label {
 	l := widgets.NewLabel(text)
 	l.Tone = widgets.ToneMuted
 	return l
+}
+
+// say puts words in a dialog's line that is there only while it says
+// something (a status, what went wrong), as the web's empty ones take no
+// room.
+func say(line *widgets.Label, text string) {
+	line.SetText(text)
+	line.SetVisible(text != "")
+	relayout(line)
 }

@@ -3,6 +3,7 @@ package features
 import (
 	"slices"
 
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
@@ -19,6 +20,8 @@ type connectionEditor struct {
 	dialog      *dialog
 	list        *widgets.ListView
 	form        *widgets.FlexBox
+	remove      *widgets.Button
+	plugin      *widgets.Label
 	problem     *widgets.Label
 
 	pane     string
@@ -70,9 +73,17 @@ func (thisRef *connections) edit(pane string, source api.SourceDescription, sele
 	} else {
 		e.selected = max(0, slices.IndexFunc(e.drafts, func(d *draft) bool { return d.id == selected }))
 	}
-	e.problem.SetText("")
+	say(e.problem, "")
+	e.plugin.SetText(source.Name)
 	e.dialog.setTitle("Edit " + source.Title + " connections")
 	e.paint()
+	// the web's: the entry's first field takes the keys
+	e.dialog.overlay.InitialFocus = nil
+	widget.Walk(e.form, func(c widget.Component) {
+		if field, ok := c.(*widgets.TextField); ok && e.dialog.overlay.InitialFocus == nil {
+			e.dialog.overlay.InitialFocus = field
+		}
+	})
 	e.dialog.show()
 }
 
@@ -89,27 +100,31 @@ func newConnectionEditor(c *connections) *connectionEditor {
 			e.paintForm()
 		}
 	}))
-	add := uiid.Named("connectionEditor.add", widgets.NewButton("Add new", func() {
+	add := uiid.Named("connectionEditor.add", widgets.NewButton("+ Add new", func() {
 		e.drafts = append(e.drafts, &draft{id: model.NewID(), values: model.ValuesOf(e.source.Form, nil), dirty: true})
 		e.selected = len(e.drafts) - 1
 		e.paint()
 	}))
-	add.Icon = icon("file-new")
 	left := widgets.NewColumn(e.list, add).WithGap(6)
 	left.AddFlex(e.list, 1)
 	e.form = uiid.Named("connectionEditor.form", widgets.NewColumn().WithGap(8))
+	e.remove = uiid.Named("connectionEditor.deleteEntry", widgets.NewButton("Delete entry", e.deleteEntry))
 	scroll := widgets.NewScrollView(e.form)
-	split := widgets.NewRow(widgets.NewWidthBox(180, left), scroll).WithGap(10).WithAlign(layout.AlignStretch)
-	split.AddFlex(scroll, 1)
-	e.problem = widgets.NewLabel("")
+	right := widgets.NewColumn(scroll, widgets.NewRow(e.remove, widgets.NewStretch())).WithGap(8)
+	right.AddFlex(scroll, 1)
+	split := widgets.NewRow(widgets.NewWidthBox(180, left), right).WithGap(10).WithAlign(layout.AlignStretch)
+	split.AddFlex(right, 1)
+	// the web's: the source's plugin, what went wrong, the entries (and
+	// + Add new) beside the one's form (and Delete entry); Cancel, then
+	// Save (the default) at the right
+	e.plugin = dim("")
+	e.problem = label("")
 	e.problem.Tone = widgets.ToneDanger
-	save := uiid.Named("connectionEditor.save", widgets.NewButton("Save", e.save))
-	save.Primary = true
-	cancel := uiid.Named("connectionEditor.cancel", widgets.NewButton("Cancel", func() { e.dialog.close() }))
-	footer := widgets.NewRow(e.problem, widgets.NewStretch(), save, cancel).WithGap(8).WithAlign(layout.AlignCenter)
-	footer.AddFlex(e.problem, 1)
-	body := widgets.NewColumn(widgets.NewHeightBox(360, split), footer).WithGap(10).WithPad(4)
-	e.dialog = c.features.newDialog(uiid.ID("connectionEditor"), "Connections", body, 680)
+	save := uiid.Named("connectionEditor.save", card.Button("", "Save", true, e.save))
+	cancel := uiid.Named("connectionEditor.cancel", card.Button("", "Cancel", false, func() { e.dialog.close() }))
+	e.dialog = c.features.newDialog(uiid.ID("connectionEditor"), "Connections", true, 680, e.plugin, e.problem, widgets.NewHeightBox(360, split))
+	e.dialog.card.SetMaxWidth(860)
+	e.dialog.foot(nil, cancel, save)
 	return e
 }
 
@@ -123,8 +138,9 @@ func (thisRef *connectionEditor) paint() {
 // paintForm shows the selected draft's fields.
 func (thisRef *connectionEditor) paintForm() {
 	thisRef.form.ClearChildren()
+	thisRef.remove.SetVisible(thisRef.selected >= 0 && thisRef.selected < len(thisRef.drafts))
 	if thisRef.selected < 0 || thisRef.selected >= len(thisRef.drafts) {
-		thisRef.form.Add(dim("Select an entry on the left, or click Add new."))
+		thisRef.form.Add(dim("Select an entry on the left, or click + Add new."))
 		relayout(thisRef.form)
 		return
 	}
@@ -148,21 +164,25 @@ func (thisRef *connectionEditor) paintForm() {
 		}
 		form.AddRow(title, input)
 	}
-	remove := uiid.Named("connectionEditor.deleteEntry", widgets.NewButton("Delete entry", func() {
-		if d.saved != nil {
-			thisRef.removed = append(thisRef.removed, d.saved.ID)
-		}
-		thisRef.drafts = slices.DeleteFunc(thisRef.drafts, func(found *draft) bool { return found == d })
-		thisRef.selected = -1
-		if len(thisRef.drafts) > 0 {
-			thisRef.selected = 0
-		}
-		thisRef.paint()
-	}))
-	remove.Icon = icon("trash")
 	thisRef.form.Add(form)
-	thisRef.form.Add(widgets.NewRow(remove, widgets.NewStretch()))
 	relayout(thisRef.form)
+}
+
+// deleteEntry removes the selected entry (a saved one at Save).
+func (thisRef *connectionEditor) deleteEntry() {
+	if thisRef.selected < 0 || thisRef.selected >= len(thisRef.drafts) {
+		return
+	}
+	d := thisRef.drafts[thisRef.selected]
+	if d.saved != nil {
+		thisRef.removed = append(thisRef.removed, d.saved.ID)
+	}
+	thisRef.drafts = slices.DeleteFunc(thisRef.drafts, func(found *draft) bool { return found == d })
+	thisRef.selected = -1
+	if len(thisRef.drafts) > 0 {
+		thisRef.selected = 0
+	}
+	thisRef.paint()
 }
 
 // input is a field's control.
@@ -215,7 +235,7 @@ func (thisRef *connectionEditor) input(field api.Field, d *draft) widget.Compone
 // change; a connection made from a pane's menu opens there.
 func (thisRef *connectionEditor) save() {
 	f := thisRef.connections.features
-	thisRef.problem.SetText("")
+	say(thisRef.problem, "")
 	commands := []api.Command{}
 	for _, id := range thisRef.removed {
 		commands = append(commands, api.Command{RemoveConnection: id})
@@ -226,7 +246,7 @@ func (thisRef *connectionEditor) save() {
 			continue
 		}
 		if wrong := model.Problem(thisRef.source.Form, d.values); wrong != "" {
-			thisRef.problem.SetText(d.label() + ": " + wrong)
+			say(thisRef.problem, d.label()+": "+wrong)
 			thisRef.selected = index
 			thisRef.paint()
 			return
@@ -244,7 +264,7 @@ func (thisRef *connectionEditor) save() {
 	pane := thisRef.pane
 	f.a.Apply(func(err error) {
 		if err != nil {
-			thisRef.problem.SetText(err.Error())
+			say(thisRef.problem, err.Error())
 			return
 		}
 		thisRef.dialog.close()

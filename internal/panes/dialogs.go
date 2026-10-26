@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -12,57 +13,37 @@ import (
 	fmtx "goframework.io/xtend-fmt"
 )
 
-// The panes' dialogs, desktop-ui-widgets' message boxes and cards in a
-// modal overlay (commander-web's dialogs.ts, opdialogs.ts and the
-// properties dialog): info, confirm, input, the op-confirm dialog with its
-// Exclude filter, the drop dialog, the properties.
+// The panes' dialogs, laid out as the web's (package card; commander-web's
+// dialogs.ts, opdialogs.ts and the properties dialog): info, confirm,
+// input, the op-confirm dialog with its Exclude filter, the drop dialog,
+// the properties.
 
 // failed shows an error a call returned.
 func (thisRef *panesUI) failed(what string, err error) {
-	uiid.Box(widgets.Info(thisRef.root, "Info", fmt.Sprintf("%s: %v", what, err), nil), "info", "", "info.ok", "")
+	card.Info(thisRef.root, fmt.Sprintf("%s: %v", what, err))
 }
 
 // info shows a message.
-func (thisRef *panesUI) info(message string) {
-	uiid.Box(widgets.Info(thisRef.root, "Info", message, nil), "info", "", "info.ok", "")
-}
+func (thisRef *panesUI) info(message string) { card.Info(thisRef.root, message) }
 
-// confirm asks a yes or no question; yes runs on yes.
-func (thisRef *panesUI) confirm(message string, yes func()) {
-	uiid.Box(widgets.Confirm(thisRef.root, "Confirm", message, func(ok bool) {
-		if ok {
-			yes()
-		}
-	}), "confirm", "", "confirm.ok", "confirm.cancel")
-}
+// confirm asks a yes or no question; yes runs on OK.
+func (thisRef *panesUI) confirm(message string, yes func()) { card.Confirm(thisRef.root, message, yes) }
 
 // input asks for a line of text: done gets it trimmed, never empty.
-func (thisRef *panesUI) input(title, initial, accept string, done func(string)) {
-	box := uiid.Box(widgets.PromptFor(thisRef.root, title, "", widgets.MessageBoxInput{Text: initial, Required: true, AcceptLabel: accept}, func(text string, ok bool) {
-		if text = strings.TrimSpace(text); ok && text != "" {
-			done(text)
-		}
-	}), "input", "input.text", "input.ok", "input.cancel")
+func (thisRef *panesUI) input(title, initial string, done func(string)) {
+	_, field := card.Input(thisRef.root, title, "", initial, false, done)
 	// a name's base selected, its extension not, as file managers do
-	if field := box.Field(); field != nil {
-		if dot := strings.LastIndex(initial, "."); dot > 0 {
-			field.SetSelection(0, len([]rune(initial[:dot])))
-		}
+	if dot := strings.LastIndex(initial, "."); dot > 0 {
+		field.SetSelection(0, len([]rune(initial[:dot])))
 	}
 }
 
-// card shows a modal card: a titled panel holding body over its buttons,
-// the dialog the contract names id (its overlay named so).
-func (thisRef *panesUI) card(id, title string, body widget.Component, buttons ...widget.Component) (*widgets.Panel, *widgets.Overlay) {
-	panel := widgets.NewPanel(title, widgets.DialogContent(body, buttons...))
-	panel.Window = true
-	panel.Raised = true
-	overlay := uiid.Named(id, widgets.NewOverlay(panel))
-	overlay.Modal = true
-	overlay.MinCardW = 480
-	panel.OnClose = func() { widget.DismissOverlay(panel) }
-	widget.ShowOverlay(thisRef.root, overlay)
-	return panel, overlay
+// mono is a dialog's words in the fixed-width face (a path, a question
+// naming files), as the web writes them.
+func mono(text string) *widgets.Label {
+	label := card.Text(text)
+	label.Mono = true
+	return label
 }
 
 // opAnswer is how the op-confirm dialog was answered.
@@ -80,10 +61,7 @@ func (thisRef *panesUI) confirmOp(kind api.JobKind, what, destination string, do
 	if destination != "" {
 		message = fmt.Sprintf("%s %s to %s?", Verb, what, destination)
 	}
-	text := widgets.NewLabel(message)
-	text.Wrap = true
-	text.Mono = true
-	body := widgets.NewColumn(text).WithGap(12)
+	c := card.New(uiid.ID("opConfirm"), "Confirm", true, 480, mono(message)).SetMaxWidth(720)
 	settings := map[string]string{}
 	if state := thisRef.a.Mirror.State(); state != nil {
 		settings = state.Settings
@@ -110,9 +88,8 @@ func (thisRef *panesUI) confirmOp(kind api.JobKind, what, destination string, do
 		customRow := widgets.NewRow(widgets.NewLabel("Custom:"), custom).WithGap(6)
 		customRow.AddFlex(custom, 1)
 		exclude := uiid.Named("opConfirm.excludes", widgets.NewPanel("Exclude", wrap, customRow))
-		body.Add(exclude)
+		c.Body.Add(exclude)
 	}
-	var panel *widgets.Panel
 	answered := false
 	finish := func(queue bool) {
 		if answered {
@@ -126,44 +103,38 @@ func (thisRef *panesUI) confirmOp(kind api.JobKind, what, destination string, do
 			}
 		}
 		answer.excludes = append(answer.excludes, splitPatterns(custom.Text)...)
-		widget.DismissOverlay(panel)
+		c.Close()
 		done(answer)
 	}
-	do := uiid.Named("opConfirm.ok", widgets.NewButton(Verb, func() { finish(false) }))
-	do.Primary = true
-	queue := uiid.Named("opConfirm.queue", widgets.NewButton(Verb+" Q", func() { finish(true) }))
-	cancel := uiid.Named("opConfirm.cancel", widgets.NewButton("Cancel", func() { widget.DismissOverlay(panel) }))
-	var overlay *widgets.Overlay
-	panel, overlay = thisRef.card(uiid.ID("opConfirm"), "Confirm", body, queue, cancel, do)
-	overlay.InitialFocus = do
-	do.RequestFocus()
+	// the web's: {Verb} Q at the left; Cancel, then {Verb} (the default)
+	// at the right
+	do := uiid.Named("opConfirm.ok", card.Button("", Verb, true, func() { finish(false) }))
+	queue := uiid.Named("opConfirm.queue", card.Button("", Verb+" Q", false, func() { finish(true) }))
+	cancel := uiid.Named("opConfirm.cancel", card.Button("", "Cancel", false, c.Close))
+	c.Foot([]widget.Component{queue}, cancel, do)
+	c.Overlay.InitialFocus = do
+	c.Show(thisRef.root)
 }
 
 // confirmDrop asks how entries dropped on a pane go into its folder.
 func (thisRef *panesUI) confirmDrop(message string, done func(kind api.JobKind, queue bool)) {
-	text := widgets.NewLabel(message)
-	text.Wrap = true
-	text.Mono = true
-	var panel *widgets.Panel
+	c := card.New(uiid.ID("drop"), "Drop", true, 360, mono(message)).SetMaxWidth(card.Words)
 	answer := func(kind api.JobKind, queue bool) func() {
 		return func() {
-			widget.DismissOverlay(panel)
+			c.Close()
 			done(kind, queue)
 		}
 	}
-	copyButton := uiid.Named("drop.copy", widgets.NewButton("Copy", answer(api.CopyJob, false)))
-	copyButton.Primary = true
-	buttons := []widget.Component{
-		uiid.Named("drop.move", widgets.NewButton("Move", answer(api.MoveJob, false))),
-		uiid.Named("drop.moveQueue", widgets.NewButton("Move Q", answer(api.MoveJob, true))),
-		uiid.Named("drop.copyQueue", widgets.NewButton("Copy Q", answer(api.CopyJob, true))),
-		uiid.Named("drop.cancel", widgets.NewButton("Cancel", func() { widget.DismissOverlay(panel) })),
-		copyButton,
-	}
-	var overlay *widgets.Overlay
-	panel, overlay = thisRef.card(uiid.ID("drop"), "Drop", text, buttons...)
-	overlay.InitialFocus = copyButton
-	copyButton.RequestFocus()
+	// the web's: Move, Move Q, Copy Q at the left; Cancel, then Copy (the
+	// default) at the right
+	copyButton := uiid.Named("drop.copy", card.Button("", "Copy", true, answer(api.CopyJob, false)))
+	c.Foot([]widget.Component{
+		uiid.Named("drop.move", card.Button("", "Move", false, answer(api.MoveJob, false))),
+		uiid.Named("drop.moveQueue", card.Button("", "Move Q", false, answer(api.MoveJob, true))),
+		uiid.Named("drop.copyQueue", card.Button("", "Copy Q", false, answer(api.CopyJob, true))),
+	}, uiid.Named("drop.cancel", card.Button("", "Cancel", false, c.Close)), copyButton)
+	c.Overlay.InitialFocus = copyButton
+	c.Show(thisRef.root)
 }
 
 // properties shows entries (or the folder) in the properties dialog:
@@ -193,17 +164,14 @@ func (thisRef *panesUI) properties(paneID string, items []*Item) {
 	for i, one := range all {
 		texts[i] = fmt.Sprintf("Name:        %s\nPath:        %s\n…", one.name, one.place.Path)
 	}
-	text := widgets.NewLabel(strings.Join(texts, "\n\n——\n\n"))
-	text.Mono = true
-	text.Wrap = true
+	text := mono(strings.Join(texts, "\n\n——\n\n"))
 	show := func() {
 		text.SetText(strings.Join(texts, "\n\n——\n\n"))
 		text.RequestLayout()
 	}
-	var panel *widgets.Panel
-	closeButton := widgets.NewButton("Close", func() { widget.DismissOverlay(panel) })
-	closeButton.Primary = true
-	panel, _ = thisRef.card(uiid.ID("properties"), "Properties", text, closeButton)
+	// the web's: the words alone, no button bar (the caption's × and
+	// Escape close it)
+	card.New(uiid.ID("properties"), "Properties", true, 360, text).SetMaxWidth(card.Words).Show(thisRef.root)
 	a := thisRef.a
 	for i, one := range all {
 		var stat api.Entry

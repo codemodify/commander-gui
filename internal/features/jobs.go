@@ -3,7 +3,9 @@ package features
 import (
 	"context"
 	"fmt"
+	"strings"
 
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
@@ -22,15 +24,16 @@ type jobs struct {
 	features *features
 
 	// the progress dialog, and the job it follows
-	progress  *dialog
-	following string
-	file      *widgets.Label
-	total     *widgets.ProgressBar
-	totalPct  *widgets.Label
-	current   *widgets.ProgressBar
-	curPct    *widgets.Label
-	meta      *widgets.Label
-	messages  *widgets.TextArea
+	progress   *dialog
+	following  string
+	file       *widgets.Label
+	total      *widgets.ProgressBar
+	totalPct   *widgets.Label
+	current    *widgets.ProgressBar
+	curPct     *widgets.Label
+	meta       *widgets.Label
+	messages   *widgets.TextArea
+	messageBox widget.Component
 
 	// the queue
 	queue  *dialog
@@ -76,24 +79,34 @@ func (thisRef *jobs) makeProgress() {
 	thisRef.meta = dim(" ")
 	thisRef.messages = widgets.NewMonoTextView("", "")
 	thisRef.messages.Wrap = true
-	bar := func(title string, progress *widgets.ProgressBar, pct *widgets.Label) widget.Component {
-		row := widgets.NewRow(widgets.NewWidthBox(56, dim(title)), progress, widgets.NewWidthBox(40, pct)).WithGap(8).WithAlign(layout.AlignCenter)
+	// the job's messages, under the rest while it has some
+	thisRef.messageBox = widgets.NewHeightBox(72, thisRef.messages)
+	thisRef.messageBox.SetVisible(false)
+	bar := func(progress *widgets.ProgressBar, pct *widgets.Label) widget.Component {
+		row := widgets.NewRow(progress, widgets.NewWidthBox(40, pct)).WithGap(8).WithAlign(layout.AlignCenter)
 		row.AddFlex(progress, 1)
 		return row
 	}
-	background := uiid.Named("opProgress.background", widgets.NewButton("Background", func() {
+	// the web's: Q (the default: the job goes on in the Ops Q) at the far
+	// right, Cancel just left of it
+	background := uiid.Named("opProgress.background", card.Button("", "Q", true, func() {
 		thisRef.following = ""
 		thisRef.progress.close()
 	}))
-	cancel := uiid.Named("opProgress.cancel", widgets.NewButton("Cancel", func() {
+	background.Tip = "Q"
+	cancel := uiid.Named("opProgress.cancel", card.Button("", "Cancel", false, func() {
 		if thisRef.following != "" {
 			thisRef.control(thisRef.following, "cancel")
 		}
 	}))
-	buttons := widgets.NewRow(widgets.NewStretch(), background, cancel).WithGap(8)
-	body := widgets.NewColumn(thisRef.file, bar("Total", thisRef.total, thisRef.totalPct), bar("File", thisRef.current, thisRef.curPct),
-		thisRef.meta, widgets.NewHeightBox(72, thisRef.messages), buttons).WithGap(8).WithPad(4)
-	thisRef.progress = thisRef.features.newDialog(uiid.ID("opProgress"), "Working…", body, 480)
+	// the web's, top to bottom: the file, its bar, Total, the total's bar,
+	// the counts, the messages; no × (Q or Cancel)
+	thisRef.progress = thisRef.features.newDialog(uiid.ID("opProgress"), "Working…", false, 480,
+		thisRef.file, bar(thisRef.current, thisRef.curPct), dim("Total"), bar(thisRef.total, thisRef.totalPct),
+		thisRef.meta, thisRef.messageBox)
+	thisRef.progress.card.SetMaxWidth(560)
+	thisRef.progress.foot(nil, cancel, background)
+	thisRef.progress.overlay.InitialFocus = background
 	thisRef.progress.onClose = func() { thisRef.following = "" }
 }
 
@@ -108,6 +121,7 @@ func (thisRef *jobs) follow(id string) {
 	thisRef.following = id
 	thisRef.setBars(0, 0)
 	thisRef.messages.SetText("")
+	thisRef.messageBox.SetVisible(false)
 	thisRef.paint()
 }
 
@@ -158,6 +172,8 @@ func (thisRef *jobs) paint() {
 	thisRef.meta.SetText(meta)
 	if thisRef.messages.Text != shown.Messages {
 		thisRef.messages.SetText(shown.Messages)
+		thisRef.messageBox.SetVisible(shown.Messages != "")
+		relayout(thisRef.messageBox)
 	}
 }
 
@@ -191,24 +207,23 @@ func (thisRef *jobs) notice(whole bool) {
 
 func (thisRef *jobs) makeQueue() {
 	thisRef.rows = uiid.Named("opsQueue.jobs", widgets.NewColumn().WithGap(0))
-	thisRef.runAll = uiid.Named("opsQueue.runAll", widgets.NewButton("Run all", thisRef.startAll))
+	// the web's button bar: Run All alone, at the right (not the
+	// default: Enter does nothing here)
+	thisRef.runAll = uiid.Named("opsQueue.runAll", card.Button("", "Run All", false, thisRef.startAll))
 	thisRef.runAll.Icon = icon("play")
-	thisRef.runAll.Primary = true
 	thisRef.runAll.Tip = "Run all queued (Alt+R)"
-	closeButton := widgets.NewButton("Close", func() { thisRef.queue.close() })
-	buttons := widgets.NewRow(dim("Alt+R runs every queued operation"), widgets.NewStretch(), thisRef.runAll, closeButton).
-		WithGap(8).WithAlign(layout.AlignCenter)
-	scroll := widgets.NewScrollView(thisRef.rows)
-	body := widgets.NewColumn(widgets.NewHeightBox(320, scroll), buttons).WithGap(10)
-	// Alt+R: the keys the queue's controls leave climb to its body
-	body.OnKey(func(e widget.KeyEvent) bool {
+	// as tall and as wide as its rows (the card scrolls them past the
+	// window's height), as the web's
+	thisRef.queue = thisRef.features.newDialog(uiid.ID("opsQueue"), "Ops Q", true, 420, thisRef.rows)
+	thisRef.queue.foot(nil, thisRef.runAll)
+	// Alt+R: the keys the queue's controls leave climb to its card
+	thisRef.queue.panel.OnKey(func(e widget.KeyEvent) bool {
 		if e.Key == platform.KeyR && platform.AccelMods(e.Mods) == platform.ModAlt {
 			thisRef.startAll()
 			return true
 		}
 		return false
 	})
-	thisRef.queue = thisRef.features.newDialog(uiid.ID("opsQueue"), "Ops Queue", body, 640)
 }
 
 // showQueue is ShowJobs (F9).
@@ -299,8 +314,10 @@ func (thisRef *jobs) row(state *api.Snapshot, job api.Job) widget.Component {
 		}
 		phase += fmt.Sprintf(" (%d msg%s)", len(messages), s)
 	}
-	phaseLabel := dim(phase)
-	var pause widget.Component = widgets.NewSpacerSize(24, 1)
+	// the web's row: the kind's icon, what → where, the phase, pause or
+	// resume, details or run, cancel or remove, the kind, in capitals
+	phaseLabel := dim(strings.ToUpper(phase))
+	var pause widget.Component
 	switch {
 	case job.Phase == api.Running:
 		pause = uiid.Named("opsQueue.pause", iconButton("pause", "Pause", func() { thisRef.control(job.ID, "pause") }))
@@ -319,8 +336,13 @@ func (thisRef *jobs) row(state *api.Snapshot, job api.Job) widget.Component {
 		remove = uiid.Named("opsQueue.remove", iconButton("trash", "Remove", func() { thisRef.control(job.ID, "forget") }))
 	}
 	kind := widgets.NewIconLabel(icon(model.KindIcon(job.Kind)), "")
-	row := widgets.NewRow(kind, text, widgets.NewWidthBox(110, phaseLabel), pause, run, remove, widgets.NewWidthBox(70, dim(model.KindLabel(job)))).
-		WithGap(8).WithAlign(layout.AlignCenter).WithPad(4)
+	row := widgets.NewRow(kind, text, widgets.NewWidthBox(110, phaseLabel)).WithGap(8).WithAlign(layout.AlignCenter).WithPad(4)
+	if pause != nil {
+		row.Add(pause)
+	}
+	row.Add(run)
+	row.Add(remove)
+	row.Add(widgets.NewWidthBox(100, dim(strings.ToUpper(model.KindLabel(job)))))
 	row.AddFlex(text, 1)
 	if messages := model.Messages(job); len(messages) > 0 {
 		return widgets.NewTip(joinLines(messages), row)

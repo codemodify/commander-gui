@@ -6,7 +6,7 @@
 // and this package keeps theirs (Of finds it), for as long as they live.
 //
 // The ID is given where the part is made, a string literal in the call
-// (Named, Tool, Item, Action, Part, Box, ID): contract/'s coverage test
+// (Named, Tool, Item, Action, Part, ID): contract/'s coverage test
 // reads them from the code, as the web's generator reads its markup, and
 // its scenario driver finds the parts by them in the running window.
 package uiid
@@ -54,38 +54,6 @@ func Action(id string, action *widgets.MenuAction) *widgets.MenuAction {
 // a tab's close mark and its pin, a stash chip and its ×. It returns c.
 func Part[T widget.Component](id string, c T) T { return c }
 
-// Box names a message box's parts: the dialog (its overlay), its field,
-// its accepting button (ok), its other one (cancel). An empty ID names
-// nothing. (A dialog's title-bar close is its card's: every dialog of the
-// desktop's has one.)
-func Box(box *widgets.MessageBox, dialog, field, ok, cancel string) *widgets.MessageBox {
-	if box == nil || box.Overlay() == nil {
-		return box
-	}
-	overlay := box.Overlay()
-	if dialog != "" {
-		overlay.SetName(dialog)
-	}
-	if field != "" && box.Field() != nil {
-		box.Field().SetName(field)
-	}
-	var buttons []*widgets.Button
-	walkAll(overlay, func(c widget.Component) {
-		if button, ok := c.(*widgets.Button); ok {
-			buttons = append(buttons, button)
-		}
-	})
-	for _, button := range buttons {
-		switch {
-		case button.Primary && ok != "":
-			button.SetName(ok)
-		case !button.Primary && cancel != "":
-			button.SetName(cancel)
-		}
-	}
-	return box
-}
-
 // Values records what a combo box's rows stand for, row by row (a theme's
 // name for the label it shows), as the web's select keeps its options'
 // values: a scenario's fill picks the row by its value. It returns box.
@@ -114,17 +82,6 @@ func Of(thing any) string {
 		}
 	}
 	return ""
-}
-
-// walkAll visits c and every descendant, shown or not.
-func walkAll(c widget.Component, fn func(widget.Component)) {
-	if c == nil {
-		return
-	}
-	fn(c)
-	for _, child := range c.Children() {
-		walkAll(child, fn)
-	}
 }
 
 // registry keeps an ID (or another value) for each thing of a kind while

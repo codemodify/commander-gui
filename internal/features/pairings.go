@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/codemodify/commander-gui/internal/app"
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
@@ -75,14 +76,15 @@ func (thisRef *pairings) save(pairing api.Pairing, done func(bool)) {
 func (thisRef *pairings) show() {
 	if thisRef.manager == nil {
 		thisRef.cards = uiid.Named("syncJobs.jobs", widgets.NewColumn().WithGap(8))
-		add := uiid.Named("syncJobs.new", widgets.NewButton("New…", thisRef.newFromPanes))
+		// the web's button bar: New… alone, the default, at the right
+		add := uiid.Named("syncJobs.new", card.Button("", "New…", true, thisRef.newFromPanes))
 		add.Icon = icon("sync")
-		add.Primary = true
-		closeButton := widgets.NewButton("Close", func() { thisRef.manager.close() })
-		buttons := widgets.NewRow(dim("Sync the active pane's folder into the other pane's"), widgets.NewStretch(), add, closeButton).
-			WithGap(8).WithAlign(layout.AlignCenter)
-		body := widgets.NewColumn(widgets.NewHeightBox(400, widgets.NewScrollView(thisRef.cards)), buttons).WithGap(10)
-		thisRef.manager = thisRef.features.newDialog(uiid.ID("syncJobs"), "Sync Jobs", body, 620)
+		add.Tip = "Sync the active pane's folder into the other pane's"
+		// as tall and as wide as its cards (the card scrolls them past the
+		// window's height), as the web's
+		thisRef.manager = thisRef.features.newDialog(uiid.ID("syncJobs"), "Sync Jobs", true, 760, thisRef.cards)
+		thisRef.manager.foot(nil, add)
+		thisRef.manager.overlay.InitialFocus = add
 	}
 	thisRef.manager.show()
 	thisRef.paint()
@@ -127,15 +129,19 @@ func (thisRef *pairings) card(pairing api.Pairing) widget.Component {
 	if name == "" {
 		name = pairing.ID
 	}
+	// the web's card: Name, Source, Destination, Interval, Excludes (when
+	// it has some), Last run, Next run, Status; its buttons in a row at
+	// the right
 	rows := [][2]string{
 		{"Name", name},
 		{"Source", thisRef.display(pairing.Source)},
 		{"Destination", thisRef.display(pairing.Target)},
+		{"Interval", interval},
 	}
 	if len(pairing.Excludes) > 0 {
 		rows = append(rows, [2]string{"Excludes", strings.Join(pairing.Excludes, ", ")})
 	}
-	rows = append(rows, [][2]string{{"Interval", interval}, {"Last run", model.LongTime(pairing.LastRun)}, {"Next run", next}}...)
+	rows = append(rows, [][2]string{{"Last run", model.LongTime(pairing.LastRun)}, {"Next run", next}}...)
 	grid := widgets.NewForm()
 	for _, row := range rows {
 		grid.AddRow(row[0], widgets.NewLabel(row[1]))
@@ -198,8 +204,8 @@ func (thisRef *pairings) card(pairing api.Pairing) widget.Component {
 	if pairing.Disabled {
 		tip = "disabled — click to resume scheduled runs"
 	}
-	actions := widgets.NewColumn(run, edit, remove, widgets.NewTip(tip, enabled)).WithGap(4)
-	row := widgets.NewRow(grid, actions).WithGap(12).WithAlign(layout.AlignStart)
+	actions := widgets.NewRow(run, edit, remove, widgets.NewTip(tip, enabled)).WithGap(6).WithAlign(layout.AlignCenter)
+	row := widgets.NewRow(grid, actions).WithGap(12).WithAlign(layout.AlignCenter)
 	row.AddFlex(grid, 1)
 	card := widgets.NewPanel("", row)
 	card.Raised = true
@@ -226,7 +232,7 @@ func (thisRef *pairings) newFromPanes() {
 func (thisRef *pairings) edit(pairing *api.Pairing, source, target api.Place, name string) {
 	f := thisRef.features
 	if thisRef.editor == nil {
-		thisRef.name = uiid.Named("syncJob.name", widgets.NewTextField("", "", nil))
+		thisRef.name = uiid.Named("syncJob.name", widgets.NewTextField("", "used for the log filename and the Ops Q tag", nil))
 		thisRef.source, thisRef.target = widgets.NewLabel(""), widgets.NewLabel("")
 		thisRef.interval = uiid.Named("syncJob.interval", widgets.NewNumberField(0, 1440, 0, 1, nil))
 		thisRef.filter = newExcludeFilter(func() map[string]string {
@@ -235,18 +241,19 @@ func (thisRef *pairings) edit(pairing *api.Pairing, source, target api.Place, na
 			}
 			return nil
 		})
+		// the web's: Job name, Source, Destination, Interval (min) with its
+		// hint, the Exclude filter; Save alone, the default, at the right
 		form := widgets.NewForm()
-		form.AddRow("Name", thisRef.name)
+		form.AddRow("Job name", thisRef.name)
 		form.AddRow("Source", thisRef.source)
 		form.AddRow("Destination", thisRef.target)
-		form.AddRow("Every (minutes, 0: by hand)", thisRef.interval)
-		save := uiid.Named("syncJob.save", widgets.NewButton("Save", thisRef.submit))
+		interval := widgets.NewRow(widgets.NewWidthBox(120, thisRef.interval), dim("0 = manual only")).WithGap(8).WithAlign(layout.AlignCenter)
+		form.AddRow("Interval (min)", interval)
+		save := uiid.Named("syncJob.save", card.Button("", "Save", true, thisRef.submit))
 		save.Icon = icon("sync")
-		save.Primary = true
-		cancel := widgets.NewButton("Cancel", func() { thisRef.editor.close() })
 		thisRef.name.OnSubmit = func(string) { thisRef.submit() }
-		body := widgets.NewColumn(form, uiid.Named("syncJob.excludes", thisRef.filter.component()), widgets.NewRow(widgets.NewStretch(), save, cancel).WithGap(8)).WithGap(10).WithPad(4)
-		thisRef.editor = f.newDialog(uiid.ID("syncJob"), "Sync Job", body, 560)
+		thisRef.editor = f.newDialog(uiid.ID("syncJob"), "Sync Job", true, 560, form, uiid.Named("syncJob.excludes", thisRef.filter.component()))
+		thisRef.editor.foot(nil, save)
 	}
 	thisRef.draft.id = ""
 	every, excludes := 0, []string(nil)

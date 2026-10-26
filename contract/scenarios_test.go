@@ -150,6 +150,20 @@ func TestScenarios(t *testing.T) {
 			t.Errorf("%s fails%s%s", name, at, note)
 		}
 	}
+	// the dialogs' pass (dialogs_test.go): each dialog laid out as the
+	// web's, or missing from the coverage as "layout:<dialog>"
+	var shots []shot
+	if len(only) == 0 {
+		shots = d.dialogPass(framesFolder(s))
+		for _, one := range shots {
+			switch {
+			case one.err != nil:
+				t.Errorf("the dialog %s (%s): %v", one.dialog, one.name, one.err)
+			case len(one.wrong) > 0:
+				t.Errorf("the dialog %s (%s) is not laid out as the web's:\n  %s", one.dialog, one.name, strings.Join(one.wrong, "\n  "))
+			}
+		}
+	}
 	d.stop()
 
 	out := struct {
@@ -164,6 +178,11 @@ func TestScenarios(t *testing.T) {
 	if given, err := Given(Repo()); err == nil {
 		coverage := Cover(contract, given)
 		out.Coverage.Has, out.Coverage.Missing, out.Coverage.Waiting = coverage.Has, coverage.Missing, coverage.Waiting
+		if len(only) == 0 {
+			has, missing := layoutCoverage(contract, shots)
+			out.Coverage.Has = append(out.Coverage.Has, has...)
+			out.Coverage.Missing = append(out.Coverage.Missing, missing...)
+		}
 	}
 	if out.Coverage.Missing == nil {
 		out.Coverage.Missing = []string{}
@@ -238,6 +257,8 @@ type driver struct {
 	// click; the next waits
 	lastClick time.Time
 	lastAt    paint2d.Point
+	// added are the plugins the dialogs' pass put among the session's
+	added []string
 }
 
 // start makes the window as main does, connected to the daemon, and

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
@@ -154,14 +155,16 @@ func (thisRef *questions) present(question api.Question, d *dialog, focus widget
 
 func (thisRef *questions) showConflict(question api.Question) {
 	view := model.ViewOf(question)
-	body := widgets.NewMonoTextView(view.Body, "")
-	body.Wrap = false
-	rename := uiid.Named("overwrite.renameTo", widgets.NewTextField(view.Initial, "the new name", nil))
-	rename.SetVisible(false)
+	body := widgets.NewLabel(view.Body)
+	body.Mono = true
+	rename := uiid.Named("overwrite.renameTo", widgets.NewTextField(view.Initial, "", nil))
+	// the web's: "Rename to" over the field, both shown after Rename…
+	renaming := widgets.NewColumn(dim("Rename to"), rename).WithGap(4)
+	renaming.SetVisible(false)
 	answer := func(choice string) func() {
 		return func() {
-			if choice == model.Rename && !rename.Visible() {
-				rename.SetVisible(true)
+			if choice == model.Rename && !renaming.Visible() {
+				renaming.SetVisible(true)
 				relayout(rename)
 				rename.RequestFocus()
 				// the name's base selected, its extension not
@@ -178,35 +181,37 @@ func (thisRef *questions) showConflict(question api.Question) {
 		}
 	}
 	rename.OnSubmit = func(string) { answer(model.Rename)() }
-	overwrite := uiid.Named("overwrite.overwrite", widgets.NewButton("Overwrite", answer(model.Overwrite)))
-	overwrite.Primary = true
-	first := widgets.NewRow(overwrite, uiid.Named("overwrite.overwriteAll", widgets.NewButton("Overwrite all", answer(model.OverwriteAll))),
-		uiid.Named("overwrite.rename", widgets.NewButton("Rename…", answer(model.Rename)))).WithGap(8)
-	second := widgets.NewRow(uiid.Named("overwrite.skip", widgets.NewButton("Skip", answer(model.Skip))),
-		uiid.Named("overwrite.skipAll", widgets.NewButton("Skip all", answer(model.SkipAll))),
-		widgets.NewStretch(), uiid.Named("overwrite.cancel", widgets.NewButton("Cancel", answer(model.Cancel)))).WithGap(8)
-	column := widgets.NewColumn(widgets.NewHeightBox(160, body), rename)
+	// the web's button bar: Overwrite all, Rename…, Skip, Skip all at the
+	// left; Cancel, then Overwrite (the default) at the right
+	overwrite := uiid.Named("overwrite.overwrite", card.Button("", "Overwrite", true, answer(model.Overwrite)))
+	items := []widget.Component{body, renaming}
 	if extra := linkAndCode(thisRef.features, view); extra != nil {
-		column.Add(extra)
+		items = append(items, extra)
 	}
-	column.Add(first)
-	column.Add(second)
-	d := thisRef.features.newDialog(uiid.ID("overwrite"), view.Title, column.WithGap(10).WithPad(4), 520)
+	d := thisRef.features.newDialog(uiid.ID("overwrite"), view.Title, true, 520, items...)
+	d.card.SetMaxWidth(card.Words)
+	d.foot([]widget.Component{
+		uiid.Named("overwrite.overwriteAll", card.Button("", "Overwrite all", false, answer(model.OverwriteAll))),
+		uiid.Named("overwrite.rename", card.Button("", "Rename…", false, answer(model.Rename))),
+		uiid.Named("overwrite.skip", card.Button("", "Skip", false, answer(model.Skip))),
+		uiid.Named("overwrite.skipAll", card.Button("", "Skip all", false, answer(model.SkipAll))),
+	}, uiid.Named("overwrite.cancel", card.Button("", "Cancel", false, answer(model.Cancel))), overwrite)
 	thisRef.present(question, d, overwrite)
 }
 
 func (thisRef *questions) showAsk(question api.Question) {
 	view := model.ViewOf(question)
-	column := widgets.NewColumn().WithGap(10).WithPad(4)
+	// the web's: the message, Open: the link, Code: the code, the answer;
+	// Cancel (No), then OK (Yes, the default) at the right
+	var items []widget.Component
 	if view.Body != "" {
-		column.Add(label(view.Body))
+		items = append(items, label(view.Body))
 	}
 	if extra := linkAndCode(thisRef.features, view); extra != nil {
-		column.Add(extra)
+		items = append(items, extra)
 	}
 	var field *widgets.TextField
-	ok := uiid.Named("question.ok", widgets.NewButton(view.OK, nil))
-	ok.Primary = true
+	ok := uiid.Named("question.ok", card.Button("", view.OK, true, nil))
 	submit := func() {
 		typed := ""
 		if field != nil {
@@ -220,14 +225,15 @@ func (thisRef *questions) showAsk(question api.Question) {
 		field = uiid.Named("question.answer", widgets.NewTextField(view.Initial, "", nil))
 		field.Password = view.Field == model.FieldSecret
 		field.OnSubmit = func(string) { submit() }
-		column.Add(field)
+		items = append(items, field)
 	}
-	cancel := uiid.Named("question.cancel", widgets.NewButton(view.Cancel, func() {
+	cancel := uiid.Named("question.cancel", card.Button("", view.Cancel, false, func() {
 		given := model.AskAnswer(question, false, "")
 		thisRef.settle(&given)
 	}))
-	column.Add(widgets.NewRow(widgets.NewStretch(), ok, cancel).WithGap(8))
-	d := thisRef.features.newDialog(uiid.ID("question"), view.Title, column, 400)
+	d := thisRef.features.newDialog(uiid.ID("question"), view.Title, true, 360, items...)
+	d.card.SetMaxWidth(card.Words)
+	d.foot(nil, cancel, ok)
 	var focus widget.Component = ok
 	if field != nil {
 		focus = field
@@ -250,8 +256,9 @@ func linkAndCode(f *features, view model.QuestionView) widget.Component {
 		column.Add(widgets.NewRow(dim("Open:"), link).WithGap(6).WithAlign(layout.AlignCenter))
 	}
 	if view.Code != "" {
-		code := widgets.NewMonoTextField(view.Code, "", nil)
-		code.ReadOnly = true
+		code := widgets.NewLabel(view.Code)
+		code.Mono = true
+		code.Bold = true
 		copyButton := uiid.Named("question.copyCode", iconButton("copy", "Copy the code", func() {
 			platform.ClipboardSet(view.Code)
 			f.toast("Code copied", false)

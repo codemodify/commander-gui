@@ -87,6 +87,9 @@ type Thing struct {
 	Kind  string   `json:"kind"`
 	Shows string   `json:"shows"`
 	UIs   []string `json:"uis"`
+	Text  string   `json:"text"`
+	// Layout is a dialog's layout (layout.go)
+	Layout *Layout `json:"layout"`
 }
 
 // Menu is a menu, its items and whether it lists entries.
@@ -145,7 +148,7 @@ func Load(file string) (*Contract, error) {
 // Given are the contract IDs this repository's code gives the window's
 // parts: the string literals in its calls to package uiid, by what they
 // name: "item" (uiid.Item, a menu's row), "part" (uiid.Named, Tool,
-// Action, Part, Box: a button, a field, a dialog), "any" (uiid.ID: a
+// Action, Part: a button, a field, a dialog), "any" (uiid.ID: a
 // table's, a menu's or a dialog's).
 func Given(repo string) (map[string]map[string]bool, error) {
 	given := map[string]map[string]bool{"item": {}, "part": {}, "any": {}}

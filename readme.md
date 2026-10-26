@@ -28,10 +28,15 @@ default, and connects again whenever the daemon goes and comes back.
   questions, pairings, connections, settings, notes, help, the tray
 - `internal/uiid`: the IDs commander's UI contract names the window's
   parts by (commander-wui/contract/contract.json)
+- `internal/card`: the dialogs, laid out as the web's (the title, the body
+  top to bottom, the button bar's left and right groups in the web's
+  order), and their layout read back from the widgets
 - `contract`: the desktop's side of the contract: the coverage test
   (every button, field, menu, dialog, setting and key of the web's that the
-  desktop can have, by its ID) and the scenario driver commander-wui's
-  runner calls
+  desktop can have, by its ID), the scenario driver commander-wui's
+  runner calls, and the dialogs' pass (every dialog opened as a person
+  opens it, its layout compared with the contract's, a frame of it
+  written; `LayoutExceptions` are the deliberate differences)
 
 # the contract
 `go test ./contract/...` checks the coverage (skipped without
@@ -40,6 +45,14 @@ commander-wui, headless, against a daemon on a sample home of their own:
 
 ```sh
 cd ../commander-wui && node contract/run.ts --ui web,desktop [--only tabs,search] [--port 50341]
+```
+
+The dialogs' pass runs after the scenarios (not with `--only`); by hand,
+against a session `node contract/run.ts start` made, its frames into a
+folder:
+
+```sh
+CONTRACT_SESSION=<work>/session.json CONTRACT_FRAMES=<folder> go test -count=1 -run TestDialogs -v ./contract/...
 ```
 
 # building

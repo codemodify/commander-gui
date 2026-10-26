@@ -192,7 +192,7 @@ func (thisRef *viewer) show(pane string, place api.Place) {
 			v.host = host
 		} else {
 			if v.dialog == nil {
-				v.dialog = f.newDialog("quickViewer", "Quick view", widgets.NewWidthBox(760, widgets.NewHeightBox(520, v.root)), 560)
+				v.dialog = f.newDialog("quickViewer", "Quick view", true, 560, widgets.NewWidthBox(760, widgets.NewHeightBox(520, v.root)))
 				v.dialog.onClose = func() { thisRef.close(pane) }
 			}
 			v.dialog.show()

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/codemodify/commander-gui/internal/app"
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
@@ -67,7 +68,7 @@ type notes struct {
 func (thisRef *notes) show() {
 	f := thisRef.features
 	if thisRef.dialog == nil {
-		thisRef.text = uiid.Named("notes.text", widgets.NewTextArea("", "Notes for every client of this workspace", nil))
+		thisRef.text = uiid.Named("notes.text", widgets.NewTextArea("", "Paste / type notes here. Saved to the workspace state file.", nil))
 		thisRef.text.Wrap = true
 		thisRef.text.OnInput = func(string) {
 			if thisRef.stop != nil {
@@ -76,10 +77,10 @@ func (thisRef *notes) show() {
 			thisRef.stop = f.a.Window.AfterFunc(400*time.Millisecond, thisRef.flush)
 		}
 		thisRef.status = dim("")
-		closeButton := uiid.Named("notes.close", widgets.NewButton("Close", func() { thisRef.dialog.close() }))
-		footer := widgets.NewRow(thisRef.status, widgets.NewStretch(), closeButton).WithGap(8).WithAlign(layout.AlignCenter)
-		body := widgets.NewColumn(widgets.NewHeightBox(360, thisRef.text), footer).WithGap(8)
-		thisRef.dialog = f.newDialog(uiid.ID("notes"), "Notes", body, 560)
+		// the web's: the notes, the saving's status under them; Close
+		thisRef.dialog = f.newDialog(uiid.ID("notes"), "Notes", true, 560, widgets.NewHeightBox(360, thisRef.text), thisRef.status)
+		thisRef.dialog.card.SetMaxWidth(card.Words)
+		thisRef.dialog.foot(nil, uiid.Named("notes.close", card.Button("", "Close", true, func() { thisRef.dialog.close() })))
 		thisRef.dialog.onClose = thisRef.flush
 	}
 	notes := ""
@@ -88,7 +89,7 @@ func (thisRef *notes) show() {
 	}
 	thisRef.text.SetText(notes)
 	thisRef.sent = notes
-	thisRef.status.SetText("")
+	say(thisRef.status, "")
 	thisRef.dialog.show()
 	thisRef.dialog.focus(thisRef.text)
 }
@@ -104,13 +105,13 @@ func (thisRef *notes) flush() {
 		return
 	}
 	thisRef.sent = value
-	thisRef.status.SetText("Saving…")
+	say(thisRef.status, "Saving…")
 	thisRef.features.a.Apply(func(err error) {
 		if err != nil {
-			thisRef.status.SetText("Error: " + err.Error())
+			say(thisRef.status, "Error: "+err.Error())
 			return
 		}
-		thisRef.status.SetText("Saved")
+		say(thisRef.status, "Saved")
 	}, api.Command{SetNotes: &value})
 }
 
@@ -265,17 +266,16 @@ func (thisRef *download) show() {
 		thisRef.target.Bold = true
 		to := widgets.NewRow(dim("To:"), thisRef.target).WithGap(4).WithAlign(layout.AlignCenter)
 		to.AddFlex(thisRef.target, 1)
-		thisRef.status = widgets.NewLabel("")
+		thisRef.status = label("")
 		thisRef.status.Tone = widgets.ToneDanger
-		cancel := widgets.NewButton("Cancel", func() { thisRef.dialog.close() })
-		footer := widgets.NewRow(thisRef.status, widgets.NewStretch(), cancel).WithGap(8).WithAlign(layout.AlignCenter)
-		footer.AddFlex(thisRef.status, 1)
-		thisRef.dialog = f.newDialog(uiid.ID("download"), "Download URL", widgets.NewColumn(to, thisRef.ftp, http, footer).WithGap(10).WithPad(4), 560)
+		// the web's: To:, the FTP and the HTTP(s) groups, what went wrong;
+		// no button bar (each group has its Download)
+		thisRef.dialog = f.newDialog(uiid.ID("download"), "Download URL", true, 560, to, thisRef.ftp, http, thisRef.status)
 	}
 	thisRef.place = tab.Place
 	thisRef.target.SetText(model.DisplayOf(f.a.Mirror.State(), tab.Place))
 	thisRef.url.SetText("")
-	thisRef.status.SetText("")
+	say(thisRef.status, "")
 	thisRef.start.SetEnabled(true)
 	thisRef.dialog.show()
 	thisRef.dialog.focus(thisRef.url)
@@ -286,14 +286,14 @@ func (thisRef *download) submit() {
 	url := strings.TrimSpace(thisRef.url.Text)
 	switch {
 	case url == "":
-		thisRef.status.SetText("URL required")
+		say(thisRef.status, "URL required")
 		return
 	case !httpURL.MatchString(url):
-		thisRef.status.SetText("an http:// or https:// URL")
+		say(thisRef.status, "an http:// or https:// URL")
 		return
 	}
 	thisRef.start.SetEnabled(false)
-	thisRef.status.SetText("Starting…")
+	say(thisRef.status, "Starting…")
 	target := thisRef.place
 	var job string
 	f.a.Go(func(ctx context.Context) error {
@@ -303,7 +303,7 @@ func (thisRef *download) submit() {
 	}, func(err error) {
 		thisRef.start.SetEnabled(true)
 		if err != nil {
-			thisRef.status.SetText(err.Error())
+			say(thisRef.status, err.Error())
 			return
 		}
 		thisRef.dialog.close()
@@ -331,15 +331,16 @@ func (thisRef *help) show() {
 			page.Add(widgets.NewPanel(section.Title, form))
 		}
 		uiid.Named("help.keys", page)
-		closeButton := widgets.NewButton("Close", func() { thisRef.dialog.close() })
-		closeButton.Primary = true
-		// the web's two links: the site in its header, Web 9.0 in its footer
+		// the web's two links: the site in its header (here the body's
+		// first line, at its right: a caption holds no link), Web 9.0 in
+		// its footer, at the left; no other button
 		thisRef.site = uiid.Named("help.site", thisRef.features.linkTo("codemodify.github.io/commander", model.Site))
 		thisRef.poweredBy = uiid.Named("help.web90", thisRef.features.linkTo("Web 9.0", model.PoweredBy))
 		top := widgets.NewRow(widgets.NewStretch(), thisRef.site)
-		bottom := widgets.NewRow(dim("powered by"), thisRef.poweredBy, widgets.NewStretch(), closeButton).WithGap(4).WithAlign(layout.AlignCenter)
-		body := widgets.NewColumn(top, widgets.NewHeightBoxShare(520, 0.8, widgets.NewScrollView(page)), bottom).WithGap(10)
-		thisRef.dialog = thisRef.features.newDialog(uiid.ID("help"), "Keyboard shortcuts", body, 560)
+		// the card scrolls its body: the keys' table under the link
+		thisRef.dialog = thisRef.features.newDialog(uiid.ID("help"), "Help", true, 560, top, page)
+		thisRef.dialog.overlay.InitialFocus = thisRef.site
+		thisRef.dialog.foot([]widget.Component{widgets.NewRow(dim("powered by"), thisRef.poweredBy).WithGap(4).WithAlign(layout.AlignCenter)})
 	}
 	thisRef.dialog.show()
 }
