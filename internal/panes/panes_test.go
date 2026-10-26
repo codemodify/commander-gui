@@ -10,6 +10,7 @@ import (
 	ui "goframework.io/desktop-ui"
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
 )
 
@@ -107,5 +108,54 @@ func TestThePanesFollowTheLook(t *testing.T) {
 	}
 	if img := window.Capture(); img == nil || img.Width == 0 {
 		t.Fatal("nothing painted")
+	}
+}
+
+// The keys the list leaves to the window's keymap (Page Up and Down,
+// Home, End, the arrows) do not move the divider between the panes; the
+// divider moves by them only with the keyboard on it (goframework #105).
+func TestTheListsKeysLeaveTheDivider(t *testing.T) {
+	application := ui.New(ui.Options{Headless: true})
+	caller := noDaemon{}
+	a := app.New(context.Background(), application, app.APIs{
+		Files: api.NewFiles(caller), Jobs: api.NewJobs(caller), Terminals: api.NewTerminals(caller),
+		Connections: api.NewConnections(caller), Desktop: api.NewDesktop(caller), Daemon: api.NewDaemon(caller),
+	}, api.NewWorkspace(caller))
+	window, err := application.NewWindow(platform.WindowOptions{Title: "commander", Width: 1000, Height: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Window = window
+	Init(a)
+	application.PumpOnce()
+	var p *panesUI
+	widget.Walk(window.Content(), func(c widget.Component) {
+		if r, ok := c.(*root); ok {
+			p = r.p
+		}
+	})
+	press := func(key platform.Key) {
+		window.Inject(platform.Event{Kind: platform.EventKeyDown, Key: key})
+		window.Inject(platform.Event{Kind: platform.EventKeyUp, Key: key})
+		application.PumpOnce()
+	}
+	keys := []platform.Key{platform.KeyPageDown, platform.KeyPageUp, platform.KeyHome, platform.KeyEnd, platform.KeyLeft, platform.KeyRight}
+	p.panes[api.LeftPane].ui.list.RequestFocus()
+	for _, key := range keys {
+		press(key)
+		if p.split.Ratio != 0.5 {
+			t.Fatalf("%v from the list moved the divider to %v", key, p.split.Ratio)
+		}
+	}
+	var split widget.Component
+	widget.Walk(window.Content(), func(c widget.Component) {
+		if s, ok := c.(*paneSplit); ok {
+			split = s
+		}
+	})
+	window.RequestFocus(split)
+	press(platform.KeyPageDown)
+	if p.split.Ratio <= 0.5 {
+		t.Errorf("Page Down on the divider left it at %v", p.split.Ratio)
 	}
 }

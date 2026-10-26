@@ -49,12 +49,13 @@ func Init(a *app.App) {
 		pane.ui = newPaneWidgets(pane)
 		p.panes[id] = pane
 	}
-	p.split = widgets.NewSplitter(widgets.SplitColumns, p.panes[api.LeftPane].ui.section, p.panes[api.RightPane].ui.section)
+	split := newPaneSplit(p.panes[api.LeftPane].ui.section, p.panes[api.RightPane].ui.section)
+	p.split = split.Splitter
 	p.split.Ratio = 0.5
 	header := p.buildHeader()
 	footer := p.buildFooter()
-	content := widgets.NewColumn(header, p.split, footer).WithGap(0)
-	content.AddFlex(p.split, 1)
+	content := widgets.NewColumn(header, split, footer).WithGap(0)
+	content.AddFlex(split, 1)
 	p.root = newRoot(p, content)
 	p.followLook()
 	a.UI.OnLookChange(p.followLook)
@@ -289,6 +290,33 @@ func (thisRef *panesUI) withArchives(fn func([]string)) {
 		}
 		fn(thisRef.archives)
 	})
+}
+
+// --- the panes' divider ---------------------------------------------------------
+
+// paneSplit is the divider between the panes: desktop-ui-widgets' Splitter,
+// its keys only while it has the keyboard itself. The Splitter's KeyPress
+// takes the arrows, Page Up, Page Down, Home and End bubbling up from
+// anything inside either pane (splitter.go's KeyPress, no Focused check),
+// so the list's keys, which it leaves to the window's keymap (keys.go),
+// moved the divider instead of the cursor (stopgap for goframework #105).
+type paneSplit struct {
+	*widgets.Splitter
+}
+
+func newPaneSplit(a, b widget.Component) *paneSplit {
+	made := &paneSplit{Splitter: widgets.NewSplitter(widgets.SplitColumns, nil, nil)}
+	made.Init(made)
+	made.A, made.B = a, b
+	made.Add(a)
+	made.Add(b)
+	return made
+}
+
+// KeyPress is the Splitter's with the keyboard on the divider, else
+// nothing: the key goes on up to the window's keymap.
+func (thisRef *paneSplit) KeyPress(e widget.KeyEvent) bool {
+	return thisRef.Focused() && thisRef.Splitter.KeyPress(e)
 }
 
 // --- the window's root ---------------------------------------------------------
