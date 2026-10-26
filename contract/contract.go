@@ -88,8 +88,19 @@ type Thing struct {
 	Shows string   `json:"shows"`
 	UIs   []string `json:"uis"`
 	Text  string   `json:"text"`
+	// Setting is the workspace setting a field only some UIs have keeps
+	// (uitable.ts's otherFields: the desktop's title bar)
+	Setting *FieldSetting `json:"setting"`
 	// Layout is a dialog's layout (layout.go)
 	Layout *Layout `json:"layout"`
+}
+
+// FieldSetting is the workspace setting a field keeps: its key, values
+// and default.
+type FieldSetting struct {
+	Key     string   `json:"key"`
+	Values  []string `json:"values"`
+	Default string   `json:"default"`
 }
 
 // Menu is a menu, its items and whether it lists entries.
@@ -263,8 +274,13 @@ func Cover(contract *Contract, given map[string]map[string]bool) Coverage {
 		}
 		note("button:"+button.ID, has, button.UIs, button.Shows)
 	}
+	settings := features.SettingKeys()
 	for _, field := range contract.Fields {
 		note("field:"+field.ID, part(field.ID), field.UIs, field.Shows)
+		// a field only some UIs have keeps a setting of theirs
+		if field.Setting != nil {
+			note("setting:"+field.Setting.Key, slices.Contains(settings, field.Setting.Key), field.UIs, "")
+		}
 	}
 	for _, menu := range contract.Menus {
 		// a menu is there when it is named, or its rows are (a submenu
@@ -290,7 +306,6 @@ func Cover(contract *Contract, given map[string]map[string]bool) Coverage {
 		}
 		note("menu:"+menu.ID, given["any"][menu.ID] || any, nil, "")
 	}
-	settings := features.SettingKeys()
 	for _, setting := range contract.Settings {
 		note("setting:"+setting.Key, slices.Contains(settings, setting.Key), nil, "")
 	}

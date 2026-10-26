@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/codemodify/commander-gui/internal/app"
 	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
@@ -65,6 +66,7 @@ type settings struct {
 	dialog      *dialog
 	theme       *widgets.ComboBox
 	themes      []model.ThemeChoice
+	titleBar    *widgets.ComboBox
 	programs    []*widgets.ComboBox
 	doubleClick *widgets.Checkbox
 	groups      map[string]*widgets.TextField
@@ -83,6 +85,9 @@ func (thisRef *features) initSettings() {
 		if changed.Whole || changed.Theme {
 			s.applyLook()
 		}
+		if changed.Whole || changed.Settings {
+			s.keepTitleBar()
+		}
 		if s.dialog != nil && s.dialog.open && (changed.Whole || changed.Settings || changed.Theme) {
 			s.paint()
 		}
@@ -99,6 +104,15 @@ func (thisRef *settings) applyLook() {
 	}
 	current.Pack = pack
 	thisRef.features.a.UI.SetTheme(current)
+}
+
+// keepTitleBar keeps the workspace's title bar for the next start: the
+// window took its frame when it was made (main, app.WindowOptions).
+func (thisRef *settings) keepTitleBar() {
+	f := thisRef.features
+	if err := app.KeepTitleBar(f.a.TitleBarFile, model.TitleBarOf(thisRef.values())); err != nil {
+		f.failed("keep the title bar for the next start", err)
+	}
 }
 
 // linkedPacks are the looks the program has (the engines it imports and
@@ -157,6 +171,18 @@ func (thisRef *settings) make() {
 	}
 	form := widgets.NewForm()
 	form.AddRow("Theme", thisRef.theme)
+	// the desktop's alone (uitable.ts's otherFields): the desktop's frame
+	// or goframework's, which the window takes when it is made
+	thisRef.titleBar = uiid.Values(uiid.Named("settings.titleBar", widgets.NewComboBox(model.TitleBarLabels, 0, nil)), model.TitleBarValues...)
+	thisRef.titleBar.Tip = "System: the desktop's title bar and frame; Custom: goframework's, in the theme"
+	thisRef.titleBar.OnChange = func(i int) {
+		if thisRef.painting || i < 0 || i >= len(model.TitleBarValues) {
+			return
+		}
+		thisRef.set(setting(model.TitleBarKey, model.TitleBarValues[i]))
+	}
+	titleBar := widgets.NewRow(thisRef.titleBar, dim(model.TitleBarHint)).WithGap(8).WithAlign(layout.AlignCenter)
+	form.AddRow("Title bar", titleBar)
 	for _, p := range programs {
 		p := p
 		combo := uiid.Named(p.ui[0], widgets.NewComboBox(nil, 0, nil))
@@ -272,6 +298,7 @@ func (thisRef *settings) paint() {
 			thisRef.theme.Select(index)
 		}
 	}
+	thisRef.titleBar.Select(slices.Index(model.TitleBarValues, model.TitleBarOf(thisRef.values())))
 	for index, p := range programs {
 		lines, current := thisRef.choices(p)
 		auto := "(auto: what the system has)"
@@ -432,14 +459,15 @@ func (thisRef *settings) paintSources() {
 
 // SettingKeys are the settings the settings dialog shows and keeps, as
 // commander's UI contract names them: each program's and its list's, what
-// a double-click does, the file-type groups' ("settings/file_types_custom_{name}"
+// a double-click does, the desktop's title bar (a field's setting there),
+// the file-type groups' ("settings/file_types_custom_{name}"
 // a custom group's).
 func SettingKeys() []string {
 	var keys []string
 	for _, p := range programs {
 		keys = append(keys, p.setting, p.listKey())
 	}
-	keys = append(keys, model.DoubleClickKey)
+	keys = append(keys, model.DoubleClickKey, model.TitleBarKey)
 	for _, group := range model.Groups {
 		keys = append(keys, model.GroupKey(group.Name))
 	}

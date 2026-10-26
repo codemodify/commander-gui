@@ -209,6 +209,9 @@ type App struct {
 	Hooks    Hooks
 	// Header holds the header's actions, in order.
 	Header []HeaderAction
+	// TitleBarFile keeps the workspace's title bar for the next start
+	// (TitleBarFile; "": not kept, as in a test).
+	TitleBarFile string
 	// Connected tells whether the daemon is reached now; OnConnection
 	// listeners hear it change.
 	Connected    bool

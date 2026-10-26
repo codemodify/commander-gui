@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/codemodify/commander-gui/internal/features/model"
 )
 
 // The desktop has every item of the web's contract it can have: each
@@ -64,5 +66,38 @@ func TestGivenReadsTheCode(t *testing.T) {
 	}
 	if given["part"]["Create folder"] || given["any"]["folder-new"] {
 		t.Error("a label or an icon was taken for an ID")
+	}
+}
+
+// The settings of fields only some UIs have (uitable.ts's otherFields)
+// that the desktop keeps have the contract's values and default.
+func TestTheDesktopsOwnSettings(t *testing.T) {
+	contract, err := Load(File())
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skip("commander-wui's contract (" + File() + ") is not beside this repository")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := map[string]FieldSetting{
+		model.TitleBarKey: {Key: model.TitleBarKey, Values: model.TitleBarValues, Default: model.TitleBar("")},
+	}
+	found := 0
+	for _, field := range contract.Fields {
+		if field.Setting == nil || !slices.Contains(field.UIs, UI) {
+			continue
+		}
+		found++
+		mine, ok := own[field.Setting.Key]
+		if !ok {
+			t.Errorf("%s keeps %s, which the desktop does not", field.ID, field.Setting.Key)
+			continue
+		}
+		if !slices.Equal(mine.Values, field.Setting.Values) || mine.Default != field.Setting.Default {
+			t.Errorf("%s: the desktop's %v (default %q), the contract's %v (default %q)", field.Setting.Key, mine.Values, mine.Default, field.Setting.Values, field.Setting.Default)
+		}
+	}
+	if found != len(own) {
+		t.Errorf("the contract declares %d of the desktop's own settings, the desktop keeps %d", found, len(own))
 	}
 }
