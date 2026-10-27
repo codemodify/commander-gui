@@ -72,14 +72,10 @@ func TestManyTabsKeepThePanesWidths(t *testing.T) {
 			t.Errorf("%d tabs: the \"All tabs\" button at %v, not after the strip %v", tabs, button, strip)
 		}
 		// the tab tools laid out again for the button shown or hidden: the
-		// last tool inside its bar. Does not hold yet: OnOverflow is told
-		// inside the window's layout, and ToolBar.SetHidden's RequestLayout
-		// from there is lost (desktop-ui window.go's layout sets laid after
-		// the content's Arrange), so the bar keeps its old width until
-		// something else lays the window out; a finding for goframework,
-		// logged here, not worked round
+		// last tool inside its bar (goframework #111: a layout asked for
+		// from OnOverflow, inside the window's layout, is honoured)
 		if last, bar := left.tabTools.ItemRect(tabToolBookmarks), left.tabTools.Bounds(); last.Max.X > bar.Dx()+0.5 {
-			t.Logf("%d tabs: the tab tools not laid out again: Bookmarks at %v, outside its bar %v wide (goframework: a layout asked for from OnOverflow is lost)", tabs, last, bar.Dx())
+			t.Errorf("%d tabs: the tab tools not laid out again: Bookmarks at %v, outside its bar %v wide", tabs, last, bar.Dx())
 		}
 		t.Logf("%d tabs: the panes %v, the strip %v, the button shown %v at %v", tabs, after, strip, left.allTabsShown(), button)
 	}
