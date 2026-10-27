@@ -13,6 +13,9 @@ type Layout struct {
 	// Title is the caption's words; Close tells whether it has a ×.
 	Title string
 	Close bool
+	// Header are the caption's parts beside the title (Panel's header
+	// items), in their order.
+	Header []Token
 	// Items are the body's parts top to bottom, as they read: words, and
 	// the parts the contract names (a field, a list, a button).
 	Items []Token
@@ -49,6 +52,9 @@ func Read(overlay widget.Component) Layout {
 		return Layout{}
 	}
 	layout := Layout{Title: panel.Title, Close: panel.OnClose != nil}
+	for _, item := range panel.HeaderItems() {
+		layout.Header = append(layout.Header, tokens(item)...)
+	}
 	var body, foot widget.Component
 	widget.Walk(panel, func(c widget.Component) {
 		switch c.Name() {

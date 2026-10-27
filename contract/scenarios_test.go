@@ -424,36 +424,10 @@ func (thisRef *driver) press(text string) error {
 	return nil
 }
 
-// typeText types text at a person's pace, a key a character as a
-// keyboard types it (its key down, the character, its key up; Shift for a
-// capital), "\n" pressing Enter. (Characters alone, as Window.Type sends
-// them, are not a keyboard's: a terminal swallows the text after a key
-// that typed none, Enter, until the next key goes down.)
+// typeText types text as a keyboard does (Window.Type: each character's
+// key down, its text, its key up; "\n" the Return key).
 func (thisRef *driver) typeText(text string) error {
-	w := thisRef.window
-	for _, r := range text {
-		if r == '\n' {
-			if err := thisRef.press("Enter"); err != nil {
-				return err
-			}
-			continue
-		}
-		key, mods := platform.LetterKey(r), platform.Modifiers(0)
-		switch {
-		case key != platform.KeyUnknown && unicode.IsUpper(r):
-			mods = platform.ModShift
-		case r >= '0' && r <= '9':
-			key = platform.Key0 + platform.Key(r-'0')
-		case r == ' ':
-			key = platform.KeySpace
-		case r == ',':
-			key = platform.KeyComma
-		}
-		w.Inject(platform.Event{Kind: platform.EventKeyDown, Key: key, Rune: unicode.ToLower(r), Mods: mods})
-		w.Inject(platform.Event{Kind: platform.EventText, Rune: r, Mods: mods})
-		w.Inject(platform.Event{Kind: platform.EventKeyUp, Key: key, Rune: unicode.ToLower(r), Mods: mods})
-		thisRef.pump(15 * time.Millisecond)
-	}
+	thisRef.window.Type(text)
 	thisRef.pump(120 * time.Millisecond)
 	return nil
 }

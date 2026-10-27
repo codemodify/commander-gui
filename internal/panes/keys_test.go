@@ -128,17 +128,18 @@ func TestTheKeysAreTheHelps(t *testing.T) {
 }
 
 // Each letter menu's rows show their letters and the menu picks them by
-// them: the row's mnemonic is its letter (none for ".", which the panes
-// pick), first in its words, one row a letter in each menu.
+// them: the row's mnemonic is its letter ("." too: goframework #78, a
+// mnemonic on any character), first in its words, one row a letter in
+// each menu.
 func TestTheLetterRowsShowTheirLetters(t *testing.T) {
 	var check func(path string, rows []*widgets.MenuItem, items []letterItem)
 	check = func(path string, rows []*widgets.MenuItem, items []letterItem) {
 		seen := map[rune]bool{}
 		for i, row := range rows {
 			one := items[i]
-			label, key, index := widgets.ParseMnemonic(row.Text)
-			if want := platform.LetterKey(one.letter); key != want || index != 0 || []rune(label)[0] != one.letter {
-				t.Errorf("%s then %c: the row is %q (key %v at %d)", path, one.letter, row.Text, key, index)
+			label, mnemonic, index := widgets.MnemonicOf(row.Text)
+			if mnemonic != one.letter || index != 0 || []rune(label)[0] != one.letter {
+				t.Errorf("%s then %c: the row is %q (mnemonic %q at %d)", path, one.letter, row.Text, mnemonic, index)
 			}
 			if seen[one.letter] {
 				t.Errorf("%s: two rows have %c", path, one.letter)
@@ -221,7 +222,7 @@ func headless(t *testing.T) (*ui.Application, *ui.Window, *panesUI, *int) {
 }
 
 // press sends a key as a keyboard does, its character after it, and runs
-// two turns of the loop (a menu's pick acts at the second).
+// two turns of the loop.
 func press(application *ui.Application, window *ui.Window, key platform.Key, r rune, mods platform.Modifiers) {
 	window.Inject(platform.Event{Kind: platform.EventKeyDown, Key: key, Rune: r, Mods: mods})
 	if r != 0 && mods&(platform.ModCtrl|platform.ModAlt) == 0 {
@@ -297,6 +298,35 @@ func TestTheLetterMenusPickByLetter(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A dimmed row's letter does nothing, even where another row's words
+// start with it (goframework #79): with "B  bookmark the folder" dimmed, B
+// opens no bookmark named "b…" and the menu stays up; a bookmark's name
+// marks no letter, its "&" shown as itself (EscapeMnemonic, #78).
+func TestADimmedLetterPicksNoOtherRow(t *testing.T) {
+	application, window, p, _ := headless(t)
+	opened := ""
+	rows := []*widgets.MenuItem{
+		{Text: "&B  bookmark the folder", Disabled: true, OnClick: func() { opened = "bookmark the folder" }},
+		{Text: "&R  remove the folder's bookmark", Disabled: true, OnClick: func() { opened = "remove" }},
+		separator(),
+		named("folder", "bin", func() { opened = "bin" }),
+		named("folder", "R&D", func() { opened = "R&D" }),
+	}
+	if p.showLetterRows(paint2d.Pt(100, 100), rows) == nil {
+		t.Fatal("no menu")
+	}
+	if label, mnemonic, _ := widgets.MnemonicOf(rows[4].Text); label != "R&D" || mnemonic != 0 {
+		t.Errorf("the bookmark R&D reads %q, mnemonic %q", label, mnemonic)
+	}
+	for _, letter := range []rune{'b', 'r', 'd'} {
+		press(application, window, platform.LetterKey(letter), letter, 0)
+		if opened != "" || window.Popup() == nil {
+			t.Fatalf("%c: opened %q, the menu up %v", letter, opened, window.Popup() != nil)
+		}
+	}
+	window.DismissPopup()
 }
 
 // The list takes no key of its own (the table's page keys, Ctrl+Space,

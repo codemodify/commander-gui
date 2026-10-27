@@ -62,11 +62,13 @@ func (thisRef program) listKey() string { return thisRef.setting + ".list" }
 // double-click does; the file-type groups of the Exclude filters; the
 // sources the plugins bring.
 type settings struct {
-	features    *features
-	dialog      *dialog
-	theme       *widgets.ComboBox
-	themes      []model.ThemeChoice
-	titleBar    *widgets.ComboBox
+	features *features
+	dialog   *dialog
+	theme    *widgets.ComboBox
+	themes   []model.ThemeChoice
+	titleBar *widgets.ComboBox
+	// framed is the title bar the window was given last (applyTitleBar)
+	framed      string
 	programs    []*widgets.ComboBox
 	doubleClick *widgets.Checkbox
 	groups      map[string]*widgets.TextField
@@ -77,7 +79,7 @@ type settings struct {
 }
 
 func (thisRef *features) initSettings() {
-	s := &settings{features: thisRef, groups: map[string]*widgets.TextField{}}
+	s := &settings{features: thisRef, groups: map[string]*widgets.TextField{}, framed: model.TitleBarSystem}
 	thisRef.settings = s
 	thisRef.a.Hooks.ShowSettings = s.show
 	s.applyLook()
@@ -86,7 +88,7 @@ func (thisRef *features) initSettings() {
 			s.applyLook()
 		}
 		if changed.Whole || changed.Settings {
-			s.keepTitleBar()
+			s.applyTitleBar()
 		}
 		if s.dialog != nil && s.dialog.open && (changed.Whole || changed.Settings || changed.Theme) {
 			s.paint()
@@ -106,13 +108,17 @@ func (thisRef *settings) applyLook() {
 	thisRef.features.a.UI.SetTheme(current)
 }
 
-// keepTitleBar keeps the workspace's title bar for the next start: the
-// window took its frame when it was made (main, app.WindowOptions).
-func (thisRef *settings) keepTitleBar() {
-	f := thisRef.features
-	if err := app.KeepTitleBar(f.a.TitleBarFile, model.TitleBarOf(thisRef.values())); err != nil {
-		f.failed("keep the title bar for the next start", err)
+// applyTitleBar gives the window the frame the workspace's title bar
+// says, at once (Window.SetDecorations), when it says another than the
+// window has; the window was made with the desktop's (app.WindowOptions).
+func (thisRef *settings) applyTitleBar() {
+	window := thisRef.features.a.Window
+	titleBar := model.TitleBarOf(thisRef.values())
+	if window == nil || titleBar == thisRef.framed {
+		return
 	}
+	thisRef.framed = titleBar
+	window.SetDecorations(app.Decorations(titleBar))
 }
 
 // linkedPacks are the looks the program has (the engines it imports and

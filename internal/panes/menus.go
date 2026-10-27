@@ -25,6 +25,12 @@ func item(icon, text string, run func()) *widgets.MenuItem {
 	return made
 }
 
+// named is a row whose words are data (a tab's title, a bookmark's name,
+// a path): an '&' in them shows as itself, marking no mnemonic.
+func named(icon, text string, run func()) *widgets.MenuItem {
+	return item(icon, widgets.EscapeMnemonic(text), run)
+}
+
 func disabled(made *widgets.MenuItem, off bool) *widgets.MenuItem {
 	made.Disabled = off
 	return made
@@ -34,7 +40,7 @@ func separator() *widgets.MenuItem { return &widgets.MenuItem{Separator: true} }
 
 // showMenu shows the menu the contract names id at a window point.
 func (thisRef *panesUI) showMenu(id string, at paint2d.Point, items ...*widgets.MenuItem) {
-	if menu := widgets.ShowContextMenu(thisRef.root, at, thisRef.a.PickLater(items)...); menu != nil {
+	if menu := widgets.ShowContextMenu(thisRef.root, at, items...); menu != nil {
 		menu.SetName(id)
 	}
 }
@@ -194,7 +200,7 @@ func (thisRef *panesUI) allTabsMenu(paneID string, at paint2d.Point) {
 		if !ok {
 			continue
 		}
-		one := uiid.Item("allTabs.entry", item(tabIcon(tab), tabTitle(tab), func() {
+		one := uiid.Item("allTabs.entry", named(tabIcon(tab), tabTitle(tab), func() {
 			thisRef.activate(paneID)
 			thisRef.apply("Tab", api.Command{ActivateTab: id})
 		}))
@@ -249,7 +255,7 @@ func (thisRef *panesUI) bookmarkList(paneID string) []*widgets.MenuItem {
 			icon = "pack"
 		}
 		place := bookmark.Place
-		one := uiid.Item("bookmarks.entry", item(icon, text, func() { thisRef.newTab(paneID, &place) }))
+		one := uiid.Item("bookmarks.entry", named(icon, text, func() { thisRef.newTab(paneID, &place) }))
 		one.Subtitle = subtitle
 		one.Action = uiid.Action("bookmarks.remove", &widgets.MenuAction{Icon: toolIcon("close"), Tip: "Remove bookmark", OnClick: func() {
 			thisRef.apply("Bookmark", api.Command{RemoveBookmark: &place})
@@ -275,7 +281,7 @@ func (thisRef *panesUI) historyMenu(paneID string, at paint2d.Point, forward boo
 			text, icon = archivePath(step.Place), "pack"
 		}
 		place := step.Place
-		menu = append(menu, uiid.Item("history.entry", item(icon, text, func() { thisRef.navigate(paneID, place) })))
+		menu = append(menu, uiid.Item("history.entry", named(icon, text, func() { thisRef.navigate(paneID, place) })))
 	}
 	if len(menu) == 0 {
 		menu = append(menu, disabled(item("", "(no entries)", nil), true))
@@ -348,11 +354,11 @@ func (thisRef *panesUI) stashMenu(paneID string) {
 		if thisRef.stash.folders[placeKey(place)] {
 			icon = "folder"
 		}
-		one := uiid.Item("stash.entry", &widgets.MenuItem{Text: base(place), Subtitle: place.Path, Icon: toolIcon(icon), Submenu: []*widgets.MenuItem{
-			disabled(item("copy", "copy to "+into, start(api.CopyJob, false)), !writable),
-			disabled(item("cut", "move to "+into, start(api.MoveJob, false)), !writable),
-			disabled(item("copy", "queue a copy to "+into, start(api.CopyJob, true)), !writable),
-			disabled(item("cut", "queue a move to "+into, start(api.MoveJob, true)), !writable),
+		one := uiid.Item("stash.entry", &widgets.MenuItem{Text: widgets.EscapeMnemonic(base(place)), Subtitle: place.Path, Icon: toolIcon(icon), Submenu: []*widgets.MenuItem{
+			disabled(named("copy", "copy to "+into, start(api.CopyJob, false)), !writable),
+			disabled(named("cut", "move to "+into, start(api.MoveJob, false)), !writable),
+			disabled(named("copy", "queue a copy to "+into, start(api.CopyJob, true)), !writable),
+			disabled(named("cut", "queue a move to "+into, start(api.MoveJob, true)), !writable),
 			separator(),
 			item("folder", "show it", func() {
 				if up, has := parent(place); has {
@@ -389,7 +395,7 @@ func (thisRef *panesUI) disksMenu(paneID string, at paint2d.Point) {
 				text += " " + volume.Label
 			}
 			place := volume.Place
-			menu = append(menu, uiid.Item("disks.entry", item("disks", text, func() { thisRef.navigate(paneID, place) })))
+			menu = append(menu, uiid.Item("disks.entry", named("disks", text, func() { thisRef.navigate(paneID, place) })))
 		}
 		thisRef.showMenu(uiid.ID("disks"), at, menu...)
 	})

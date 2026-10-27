@@ -22,9 +22,7 @@ import (
 	"github.com/codemodify/commander-gui/internal/uiid"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
-	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
-	paint2d "goframework.io/graphics-paint2d"
 )
 
 // The names of a card's body and foot (Read finds them by these).
@@ -40,7 +38,9 @@ type Card struct {
 	// Body holds the items, top to bottom.
 	Body *widgets.FlexBox
 	foot *widgets.FlexBox
-	fit  *fit
+	// scroll is the body's scroll view: as wide as what it holds
+	// (ShrinkWidth), up to SetMaxWidth's cap
+	scroll *widgets.ScrollView
 }
 
 // New makes a dialog, not shown yet: the one the contract names id (its
@@ -53,9 +53,11 @@ func New(id, title string, closable bool, minWidth float32, items ...widget.Comp
 	foot := widgets.NewRow().WithGap(8).WithAlign(layout.AlignCenter)
 	foot.SetName(FootName)
 	foot.SetVisible(false)
-	content := &fit{inner: widgets.DialogContentFoot(body, foot), body: body, foot: foot}
-	content.Init(content)
-	content.Add(content.inner)
+	// as wide as what it holds, as the web sizes its dialogs, not the 0.8
+	// of the window the Overlay offers
+	content := widgets.DialogContentFoot(body, foot)
+	scroll := widgets.DialogScroll(content)
+	scroll.ShrinkWidth = true
 	panel := widgets.NewPanel(title, content)
 	panel.Window = true
 	panel.Raised = true
@@ -66,60 +68,16 @@ func New(id, title string, closable bool, minWidth float32, items ...widget.Comp
 	if closable {
 		panel.OnClose = func() { widget.DismissOverlay(overlay) }
 	}
-	return &Card{Overlay: overlay, Panel: panel, Body: body, foot: foot, fit: content}
+	return &Card{Overlay: overlay, Panel: panel, Body: body, foot: foot, scroll: scroll}
 }
 
-// SetMaxWidth makes the card no wider than w (1x pixels) where what it
-// holds could take more (words wrap there), as the web's <pre>s are
-// (max-width: 560px); 0, the default: as wide as what it holds wants, up
-// to what the window allows.
+// SetMaxWidth makes the card's body no wider than w (1x pixels) where
+// what it holds could take more (words wrap there), as the web's <pre>s
+// are (max-width: 560px); 0, the default: as wide as what it holds wants,
+// up to what the window allows. The button bar keeps its natural width.
 func (thisRef *Card) SetMaxWidth(w float32) *Card {
-	thisRef.fit.max = w
+	thisRef.scroll.MaxWidth = w
 	return thisRef
-}
-
-// fit is a card's content (DialogContentFoot's body over its foot) as wide
-// as what it holds wants, not as wide as it is offered: DialogContentFoot
-// scrolls its body in a ScrollView, which measures to the whole width
-// offered whatever it holds (desktop-ui-widgets/scroll.go:172-174), and
-// an Overlay offers 0.8 of the window, so a one-line question came out
-// most of the window wide. (A stopgap for a goframework gap: its
-// ShrinkToContent shrinks the height only.)
-type fit struct {
-	widget.Base
-	inner, body, foot widget.Component
-	max               float32
-}
-
-func (thisRef *fit) Measure(c layout.Constraints) paint2d.Point {
-	lk := thisRef.Look()
-	limit := c.MaxW
-	if thisRef.max > 0 && (!c.HasMaxW() || style.Dip(lk, thisRef.max) < limit) {
-		limit = style.Dip(lk, thisRef.max)
-	}
-	// the column's padding (DialogContentFoot's WithPad(4)), the scroll
-	// view's gutter beside the body
-	pad, gutter := 2*style.Dip(lk, 4), style.ScrollGutter(lk)
-	inside := func(less float32) float32 {
-		if limit < 0 {
-			return -1
-		}
-		return max(0, limit-less)
-	}
-	w := thisRef.body.Measure(layout.Constraints{MaxW: inside(pad + gutter), MaxH: -1}).X + pad + gutter
-	if thisRef.foot.Visible() {
-		// the buttons in a row whatever the cap: they do not wrap
-		w = max(w, thisRef.foot.Measure(layout.Constraints{MaxW: -1, MaxH: -1}).X+pad)
-	}
-	if c.HasMaxW() && w > c.MaxW {
-		w = c.MaxW
-	}
-	return thisRef.inner.Measure(layout.Constraints{MinW: c.MinW, MaxW: w, MinH: c.MinH, MaxH: c.MaxH})
-}
-
-func (thisRef *fit) Arrange(r paint2d.Rect) {
-	thisRef.SetBounds(r)
-	thisRef.inner.Arrange(paint2d.XYWH(0, 0, r.Dx(), r.Dy()))
 }
 
 // Foot sets the button bar: left's at the left, right's at the right, each

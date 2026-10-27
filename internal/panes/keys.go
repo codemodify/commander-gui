@@ -344,12 +344,8 @@ func (thisRef *panesUI) connections(id string) {
 	}
 }
 
-// typed is a character typed in the active pane: type-to-search (the
-// one a menu's pick typed goes nowhere: app.PickLater).
+// typed is a character typed in the active pane: type-to-search.
 func (thisRef *panesUI) typed(r rune) bool {
-	if thisRef.a.Swallowed(r) {
-		return true
-	}
 	if field, terminal := thisRef.keyOwner(); field || terminal {
 		return false
 	}

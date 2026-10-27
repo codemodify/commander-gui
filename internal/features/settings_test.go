@@ -138,6 +138,20 @@ func TestTheDesktopTheme(t *testing.T) {
 	if s.theme.Selected != index(model.DefaultTheme) {
 		t.Errorf("the default is not selected: %d", s.theme.Selected)
 	}
+	// the list opens on the selected look, scrolled to it (goframework #83)
+	s.theme.Open()
+	application.PumpOnce()
+	if list, ok := window.Popup().(*widgets.PopupMenu); !ok {
+		t.Errorf("the theme list did not open: %T", window.Popup())
+	} else {
+		row, shown := list.ItemBounds(s.theme.Selected), list.Bounds()
+		if list.MaxOffset() <= 0 || row.Empty() || row.Min.Y < 0 || row.Max.Y > shown.Dy() {
+			t.Errorf("the theme list opens with row %d at %v, outside the %v shown (scrolls %v)", s.theme.Selected, row, shown, list.MaxOffset())
+		}
+		t.Logf("the theme list opens with row %d of %d at %v, %v shown", s.theme.Selected, len(s.theme.Items), row, shown)
+		s.theme.Close()
+		application.PumpOnce()
+	}
 
 	// choosing one: SetTheme for the desktop, and the window in it
 	breeze := index("breeze")

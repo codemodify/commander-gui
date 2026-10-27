@@ -171,7 +171,7 @@ func (thisRef *connections) menu(pane string, sources []api.SourceDescription, h
 		widgets.Sep(),
 	}
 	for _, source := range remote {
-		item := uiid.Item("connections.entry", widgets.ItemIcon(sourceIcon(source), source.Title, nil))
+		item := uiid.Item("connections.entry", widgets.ItemIcon(sourceIcon(source), widgets.EscapeMnemonic(source.Title), nil))
 		items = append(items, withSubmenu(item, thisRef.sourceItems(pane, source)))
 	}
 	if len(remote) == 0 {
@@ -226,7 +226,7 @@ func (thisRef *connections) volumeItems(pane string, volumes []api.Volume) []*wi
 			text += "    " + volume.Place.Path
 		}
 		place := volume.Place
-		items = append(items, uiid.Item("connections.volume", widgets.Item(text, func() { thisRef.open(pane, place) })))
+		items = append(items, uiid.Item("connections.volume", widgets.Item(widgets.EscapeMnemonic(text), func() { thisRef.open(pane, place) })))
 	}
 	return items
 }
@@ -241,7 +241,7 @@ func (thisRef *connections) hostItems(pane string, hosts []api.Host, sftp bool) 
 	// button ("int") a terminal there in a new tab
 	for _, host := range hosts {
 		host := host
-		row := uiid.Item("connections.host", widgets.Item(host.Alias, nil))
+		row := uiid.Item("connections.host", widgets.Item(widgets.EscapeMnemonic(host.Alias), nil))
 		row.Subtitle = strings.Trim(host.User+"@"+host.HostName, "@")
 		if sftp {
 			row.OnClick = func() { thisRef.openHost(pane, host) }
@@ -275,7 +275,7 @@ func (thisRef *connections) sourceItems(pane string, source api.SourceDescriptio
 		}
 		// as the web's: the row opens it, its own two buttons edit and
 		// remove it
-		row := uiid.Item("connectionSource.entry", widgets.Item(name, func() { thisRef.openConnection(pane, connection) }))
+		row := uiid.Item("connectionSource.entry", widgets.Item(widgets.EscapeMnemonic(name), func() { thisRef.openConnection(pane, connection) }))
 		row.Subtitle = connection.Location
 		row.Actions = []*widgets.MenuAction{
 			uiid.Action("connections.edit", &widgets.MenuAction{Icon: icon("form-edit"), Tip: "Edit", OnClick: func() { thisRef.edit(pane, source, connection.ID) }}),
@@ -301,7 +301,7 @@ func (thisRef *connections) sourceItems(pane string, source api.SourceDescriptio
 			if name == "" {
 				name = model.NameOf(target.Location)
 			}
-			items = append(items, uiid.Item("connectionSource.entry", widgets.Item(name+"    "+target.Location, func() { thisRef.openNew(pane, target) })))
+			items = append(items, uiid.Item("connectionSource.entry", widgets.Item(widgets.EscapeMnemonic(name+"    "+target.Location), func() { thisRef.openNew(pane, target) })))
 		}
 	}
 	if len(items) > 0 {

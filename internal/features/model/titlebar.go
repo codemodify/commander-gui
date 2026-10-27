@@ -20,8 +20,10 @@ var TitleBarValues = []string{TitleBarSystem, TitleBarCustom}
 // TitleBarLabels are Settings' words for them.
 var TitleBarLabels = []string{"System", "Custom"}
 
-// TitleBarHint is the words after Settings' choice: a window takes its
-// frame when it is made.
+// TitleBarHint is the words after Settings' choice, the contract's
+// (commander-wui's uitable.ts otherFields). They predate goframework #106:
+// the choice now applies at once (Window.SetDecorations), so the words are
+// the web's to change.
 const TitleBarHint = "applies when commander-gui starts"
 
 // TitleBar is the title bar a value says: TitleBarCustom, or

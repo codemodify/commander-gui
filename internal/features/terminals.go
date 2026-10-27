@@ -443,15 +443,14 @@ func (thisRef *terminals) menu(entry *terminalEntry, at paint2d.Point) {
 	copyItem.Disabled = entry.view.SelectedText() == ""
 	pasteItem := uiid.Item("terminal.paste", widgets.ItemIcon(icon("paste"), "paste", func() { entry.view.Run(terminal.CommandPaste) }))
 	pasteItem.Disabled = entry.exited
-	// from the keyboard too (Ctrl+Shift+F then X): its picks wait for
-	// their letters' characters (app.PickLater)
-	if menu := widgets.ShowContextMenu(entry.view, at, thisRef.features.a.PickLater([]*widgets.MenuItem{
+	// from the keyboard too (Ctrl+Shift+F then X)
+	if menu := widgets.ShowContextMenu(entry.view, at,
 		copyItem,
 		pasteItem,
 		widgets.Sep(),
 		uiid.Item("terminal.clearScrollback", widgets.ItemIcon(icon("trash"), "clear scrollback", entry.view.ClearScrollback)),
 		uiid.Item("terminal.close", widgets.ItemIcon(icon("close"), "close terminal", func() { thisRef.close(entry) })),
-	})...); menu != nil {
+	); menu != nil {
 		menu.SetName(uiid.ID("terminal"))
 	}
 }

@@ -147,13 +147,7 @@ func TestTheListsKeysLeaveTheDivider(t *testing.T) {
 			t.Fatalf("%v from the list moved the divider to %v", key, p.split.Ratio)
 		}
 	}
-	var split widget.Component
-	widget.Walk(window.Content(), func(c widget.Component) {
-		if s, ok := c.(*paneSplit); ok {
-			split = s
-		}
-	})
-	window.RequestFocus(split)
+	window.RequestFocus(p.split)
 	press(platform.KeyPageDown)
 	if p.split.Ratio <= 0.5 {
 		t.Errorf("Page Down on the divider left it at %v", p.split.Ratio)

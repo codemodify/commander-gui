@@ -331,14 +331,12 @@ func (thisRef *help) show() {
 			page.Add(widgets.NewPanel(section.Title, form))
 		}
 		uiid.Named("help.keys", page)
-		// the web's two links: the site in its header (here the body's
-		// first line, at its right: a caption holds no link), Web 9.0 in
-		// its footer, at the left; no other button
+		// the web's two links: the site in its header, beside the title,
+		// Web 9.0 in its footer, at the left; no other button
 		thisRef.site = uiid.Named("help.site", thisRef.features.linkTo("codemodify.github.io/commander", model.Site))
 		thisRef.poweredBy = uiid.Named("help.web90", thisRef.features.linkTo("Web 9.0", model.PoweredBy))
-		top := widgets.NewRow(widgets.NewStretch(), thisRef.site)
-		// the card scrolls its body: the keys' table under the link
-		thisRef.dialog = thisRef.features.newDialog(uiid.ID("help"), "Help", true, 560, top, page)
+		thisRef.dialog = thisRef.features.newDialog(uiid.ID("help"), "Help", true, 560, page)
+		thisRef.dialog.panel.SetHeaderItems(thisRef.site)
 		thisRef.dialog.overlay.InitialFocus = thisRef.site
 		thisRef.dialog.foot([]widget.Component{widgets.NewRow(dim("powered by"), thisRef.poweredBy).WithGap(4).WithAlign(layout.AlignCenter)})
 	}

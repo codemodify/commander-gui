@@ -47,8 +47,9 @@ func TestManyTabsKeepThePanesWidths(t *testing.T) {
 			left.tabs.AddTab(widgets.BrowserTab{Title: fmt.Sprintf("folder %02d", n), Data: fmt.Sprint(n)})
 		}
 		left.tabs.RequestLayout()
-		application.PumpOnce()
-		application.PumpOnce()
+		for range 6 {
+			application.PumpOnce()
+		}
 	}
 	for _, tabs := range []int{1, 3, 32, 60, 2} {
 		shown(tabs)
@@ -57,16 +58,27 @@ func TestManyTabsKeepThePanesWidths(t *testing.T) {
 			t.Errorf("%d tabs resized the panes from %v to %v", tabs, before, after)
 		}
 		overflow := tabs > 10 // a pane 697 wide holds about six at 80 each
-		if got := left.tabStrip.tabsOverflow(); got != overflow {
+		if got := left.tabs.Overflowing(); got != overflow {
 			t.Errorf("%d tabs: overflowing %v, want %v", tabs, got, overflow)
 		}
-		if left.allTabs.Visible() != overflow {
-			t.Errorf("%d tabs: the \"All tabs\" button shown %v, want %v", tabs, left.allTabs.Visible(), overflow)
+		if left.allTabsShown() != overflow {
+			t.Errorf("%d tabs: the \"All tabs\" button shown %v, want %v", tabs, left.allTabsShown(), overflow)
 		}
-		if b := left.allTabs.Bounds(); overflow && (b.Dx() < 10 || b.Max.X > left.tabStrip.LocalBounds().Max.X+0.5) {
-			t.Errorf("%d tabs: the \"All tabs\" button at %v, outside the strip %v", tabs, b, left.tabStrip.LocalBounds())
+		strip, button := widget.DeviceBounds(left.tabs), allTabsRect(left)
+		if overflow && (button.Dx() < 10 || button.Min.X < strip.Max.X-0.5) {
+			t.Errorf("%d tabs: the \"All tabs\" button at %v, not after the strip %v", tabs, button, strip)
 		}
-		t.Logf("%d tabs: the panes %v, the button shown %v", tabs, after, left.allTabs.Visible())
+		// the tab tools laid out again for the button shown or hidden: the
+		// last tool inside its bar. Does not hold yet: OnOverflow is told
+		// inside the window's layout, and ToolBar.SetHidden's RequestLayout
+		// from there is lost (desktop-ui window.go's layout sets laid after
+		// the content's Arrange), so the bar keeps its old width until
+		// something else lays the window out; a finding for goframework,
+		// logged here, not worked round
+		if last, bar := left.tabTools.ItemRect(tabToolBookmarks), left.tabTools.Bounds(); last.Max.X > bar.Dx()+0.5 {
+			t.Logf("%d tabs: the tab tools not laid out again: Bookmarks at %v, outside its bar %v wide (goframework: a layout asked for from OnOverflow is lost)", tabs, last, bar.Dx())
+		}
+		t.Logf("%d tabs: the panes %v, the strip %v, the button shown %v at %v", tabs, after, strip, left.allTabsShown(), button)
 	}
 }
 
@@ -85,7 +97,7 @@ func TestLiveManyTabs(t *testing.T) {
 	had := count()
 	before := widths()
 	l.shot("tabs-01-before")
-	if ui.allTabs.Visible() {
+	if ui.allTabsShown() {
 		t.Errorf("%d tabs: the \"All tabs\" button shows", had)
 	}
 	for count() < 32 {
@@ -101,10 +113,10 @@ func TestLiveManyTabs(t *testing.T) {
 	if after != before {
 		t.Errorf("32 tabs resized the panes from %v to %v", before, after)
 	}
-	if !ui.allTabs.Visible() {
+	if !ui.allTabsShown() {
 		t.Error("32 tabs and no \"All tabs\" button")
 	}
-	b := widget.DeviceBounds(ui.allTabs)
+	b := allTabsRect(ui)
 	l.click(paint2d.Pt(b.Min.X+b.Dx()/2, b.Min.Y+b.Dy()/2), platform.ButtonLeft, 0)
 	if l.window.Popup() == nil {
 		t.Error("the \"All tabs\" button opened no menu")
@@ -118,8 +130,13 @@ func TestLiveManyTabs(t *testing.T) {
 	}
 	l.until("the tabs closed", func() bool { return count() == had && ui.tabs.Len() == had })
 	l.pump(100 * time.Millisecond)
-	if ui.allTabs.Visible() || widths() != before {
-		t.Errorf("back to %d tabs: the button shown %v, the panes %v", had, ui.allTabs.Visible(), widths())
+	if ui.allTabsShown() || widths() != before {
+		t.Errorf("back to %d tabs: the button shown %v, the panes %v", had, ui.allTabsShown(), widths())
 	}
 	l.shot("tabs-04-after")
+}
+
+// allTabsRect is the "All tabs" button's place in the window.
+func allTabsRect(ui *paneWidgets) paint2d.Rect {
+	return widget.LocalToWindow(ui.tabTools, ui.tabTools.ItemRect(tabToolAll))
 }

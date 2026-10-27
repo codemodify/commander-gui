@@ -136,4 +136,28 @@ func TestLayoutCheckCatches(t *testing.T) {
 		c.Foot(nil, card.Button("opConfirm.cancel", "Cancel", false, nil), card.Button("opConfirm.ok", "Copy", true, nil))
 		c.Show(from)
 	}, "the body reads", "the button bar is")
+	// Help's site link: in the caption (Panel.SetHeaderItems), not the body
+	help := func(inCaption bool) func() {
+		return func() {
+			site := widgets.NewLinkButton("codemodify.github.io/commander", "https://codemodify.github.io/commander")
+			site.SetName("help.site")
+			keys := widgets.NewColumn()
+			keys.SetName("help.keys")
+			c := card.New("help", "Help", true, 560, keys)
+			if inCaption {
+				c.Panel.SetHeaderItems(site)
+			} else {
+				c.Body.Add(site)
+			}
+			web90 := widgets.NewLinkButton("Web 9.0", "https://example.com/")
+			web90.SetName("help.web90")
+			c.Foot([]widget.Component{widgets.NewRow(widgets.NewLabel("powered by"), web90)})
+			c.Show(from)
+		}
+	}
+	help(true)()
+	if wrong := contract.CheckLayout("help", "", top(application, window)); len(wrong) > 0 {
+		t.Errorf("the help dialog: %s", strings.Join(wrong, "; "))
+	}
+	differs("the site link in the body", "help", "", help(false), `the caption holds [], not [help.site "codemodify.github.io/commander"]`, "the body reads")
 }

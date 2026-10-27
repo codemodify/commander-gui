@@ -237,33 +237,14 @@ func (thisRef *panesUI) showLetters(menu letterMenu, id string, at *paint2d.Poin
 }
 
 // showLetterRows shows a letter menu's rows, its cues (the letters
-// underlined) on whatever opened it.
-//
-// A letter that is no letter (Ctrl+Shift+F's ".") is picked here: the
-// menu's mnemonics are letters only (a goframework gap; stopgap).
+// underlined) on whatever opened it. A row's mnemonic is any character
+// ("&.  hidden files"), picked by the key that types it.
 func (thisRef *panesUI) showLetterRows(at paint2d.Point, rows []*widgets.MenuItem) *widgets.PopupMenu {
-	menu := widgets.ShowContextMenu(thisRef.root, at, thisRef.a.PickLater(rows)...)
+	menu := widgets.ShowContextMenu(thisRef.root, at, rows...)
 	if menu == nil {
 		return nil
 	}
 	menu.Cues = true
-	menu.OnKey(func(e widget.KeyEvent) bool {
-		if e.Key != platform.KeyUnknown || e.Rune == 0 || e.Mods.Chord()&(platform.ModCtrl|platform.ModAlt|platform.ModSuper) != 0 {
-			return false
-		}
-		for _, row := range rows {
-			label, key, index := widgets.ParseMnemonic(row.Text)
-			if row.Separator || key != platform.KeyUnknown || index != 0 || []rune(label)[0] != e.Rune {
-				continue
-			}
-			if !row.Disabled && row.OnClick != nil {
-				widget.DismissPopup(menu)
-				row.OnClick()
-			}
-			return true
-		}
-		return false
-	})
 	return menu
 }
 
@@ -430,12 +411,11 @@ func (thisRef *panesUI) otherTabs(id, kept string) []api.Command {
 // tabPoint is where the active tab's menu opens: under the tab.
 func (thisRef *panesUI) tabPoint(id string) paint2d.Point {
 	strip := thisRef.panes[id].ui.tabs
-	_, at := thisRef.shownTabs(id)
-	if items := strip.AccessibleItems(); at >= 0 && at < len(items) {
-		// the strip tells its tabs' places to the accessibility tree
-		// only (a goframework gap: no tab's rect of its own)
-		box := items[at].Bounds
-		return paint2d.Pt(box.Min.X, box.Max.Y)
+	if _, at := thisRef.shownTabs(id); at >= 0 {
+		if box := strip.TabRect(at); !box.Empty() {
+			box = widget.LocalToWindow(strip, box)
+			return paint2d.Pt(box.Min.X, box.Max.Y)
+		}
 	}
 	origin := widget.DeviceOrigin(strip)
 	return paint2d.Pt(origin.X, origin.Y+strip.Bounds().Dy())

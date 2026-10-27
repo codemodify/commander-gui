@@ -87,18 +87,13 @@ func run(given *flags) error {
 		Desktop:     api.NewDesktop(caller),
 		Daemon:      api.NewDaemon(caller),
 	}, api.NewWorkspace(caller))
-	// the title bar Settings chose, as the last workspace said it: a
-	// window takes its frame when it is made, before the workspace comes
-	titleBarFile, err := app.TitleBarFile()
-	if err != nil {
-		titleBarFile = ""
-	}
-	window, err := application.NewWindow(app.WindowOptions(app.ReadTitleBar(titleBarFile)))
+	// the desktop's frame until the workspace says Settings' title bar
+	// (the features apply it as it comes, Window.SetDecorations)
+	window, err := application.NewWindow(app.WindowOptions())
 	if err != nil {
 		return err
 	}
 	a.Window = window
-	a.TitleBarFile = titleBarFile
 	// the features first: they add the header's actions and the hooks the
 	// panes call; then the panes make the window's content
 	features.Init(a)

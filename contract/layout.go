@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/codemodify/commander-gui/internal/card"
@@ -17,10 +18,10 @@ import (
 
 // LayoutExceptions are the places a desktop dialog is laid out otherwise
 // than the web's on purpose, by "<dialog>.<part>", and why. The check
-// leaves those parts be as said; any other difference fails it.
-var LayoutExceptions = map[string]string{
-	"help.header": "desktop-ui's window-framed Panel paints its caption with its title and × only (no part of the application's in it): the header's link (the site) is the body's first line, at its right (a goframework gap: desktop-ui-widgets/panel.go:22, Panel has Title, OnClose and OnCaptionPress, no place for an application's parts in its caption)",
-}
+// leaves those parts be as said; any other difference fails it. (None
+// now: Help's site link, the one there was, sits in its caption since
+// goframework #101, Panel.SetHeaderItems.)
+var LayoutExceptions = map[string]string{}
 
 // LayoutElsewhere are the dialogs the contract's pass (dialogs_test.go)
 // does not open from the window, and where their layouts are checked.
@@ -156,6 +157,25 @@ func (thisRef *Contract) CheckLayout(id, prompt string, got card.Layout) []strin
 			if items[index].Field != "" {
 				items[index].Shows = "takesWords"
 			}
+		}
+	}
+	// the caption's parts beside the title, in order, with their words
+	if LayoutExceptions[id+".header"] == "" {
+		header := make([]string, len(got.Header))
+		for index, part := range got.Header {
+			header[index] = part.ID + " " + strconv.Quote(part.Text+part.Label)
+		}
+		match := len(got.Header) == len(want.Header)
+		for index := 0; match && index < len(want.Header); index++ {
+			have := got.Header[index]
+			match = have.ID == want.Header[index].Button && template(want.Header[index].Label).MatchString(have.Text+have.Label)
+		}
+		if !match {
+			wanted := make([]string, len(want.Header))
+			for index, part := range want.Header {
+				wanted[index] = part.Button + " " + strconv.Quote(part.Label)
+			}
+			wrong = append(wrong, fmt.Sprintf("the caption holds [%s], not [%s]", strings.Join(header, ", "), strings.Join(wanted, ", ")))
 		}
 	}
 	var patterns []string

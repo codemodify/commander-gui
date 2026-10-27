@@ -20,10 +20,10 @@ type paneWidgets struct {
 	pane    *paneView
 	section *widgets.Box
 	// the tab row
-	tabBand  *widgets.Box
-	tabs     *widgets.BrowserTabs
-	allTabs  *widgets.ToolBar // the "All tabs" button, shown while the tabs overflow
-	tabStrip *tabStrip
+	tabBand *widgets.Box
+	tabs    *widgets.BrowserTabs
+	// tabTools: All tabs (shown only while the tabs overflow: allTabsShown),
+	// New Tab, Connections, Bookmarks
 	tabTools *widgets.ToolBar
 	syncing  bool
 	// the path row
@@ -67,8 +67,7 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	thisRef.tabs = uiid.Part("tab.pinned", uiid.Part("tab.close", widgets.NewBrowserTabs()))
 	thisRef.wireTabs()
 	overflow := uiid.Tool("tabRow.allTabs", tool("list", "All tabs", nil))
-	thisRef.allTabs = widgets.NewToolBar(overflow)
-	thisRef.allTabs.Floating = true
+	overflow.Hidden = true
 	newTab := uiid.Tool("tabRow.newTab", tool("tab-new", "New Tab", func() { p.activate(id); p.newTab(id, nil) }))
 	newTab.OnContext = func(at paint2d.Point) { p.activate(id); p.newTabMenu(id, at) }
 	connections := uiid.Tool("tabRow.connections", tool("globe", "Connections Manager", func() {
@@ -77,16 +76,15 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 			p.a.Hooks.ShowConnections(id)
 		}
 	}))
-	var tabTools *widgets.ToolBar
 	bookmarks := uiid.Tool("tabRow.bookmarks", tool("bookmarks", "Bookmarks", nil))
-	bookmarks.OnClick = func() { p.activate(id); p.bookmarksMenu(id, below(tabTools, 2)) }
+	bookmarks.OnClick = func() { p.activate(id); p.bookmarksMenu(id, below(thisRef.tabTools, tabToolBookmarks)) }
 	overflow.OnClick = func() { p.activate(id); p.allTabsMenu(id, thisRef.allTabsAt()) }
-	tabTools = widgets.NewToolBar(newTab, connections, bookmarks)
-	tabTools.Floating = true
-	thisRef.tabTools = tabTools
-	thisRef.tabStrip = newTabStrip(thisRef.tabs, thisRef.allTabs, 2)
-	tabRow := widgets.NewRow(thisRef.tabStrip, tabTools).WithGap(2).WithPadding(4, 2, 4, 0)
-	tabRow.AddFlex(thisRef.tabStrip, 1)
+	thisRef.tabTools = widgets.NewToolBar(overflow, newTab, connections, bookmarks)
+	thisRef.tabTools.Floating = true
+	// "All tabs" only while the tabs scroll, as the web's
+	thisRef.tabs.OnOverflow = func(overflowing bool) { thisRef.tabTools.SetHidden(tabToolAll, !overflowing) }
+	tabRow := widgets.NewRow(thisRef.tabs, thisRef.tabTools).WithGap(2).WithPadding(4, 2, 4, 0)
+	tabRow.AddFlex(thisRef.tabs, 1)
 	thisRef.tabBand = strip(tabRow, 0)
 
 	// the path row: the folder, its end kept in sight; Back and Forward
@@ -329,11 +327,25 @@ func (thisRef *paneWidgets) renderTabs() {
 	}
 }
 
+// The tab tools' places in their bar.
+const (
+	tabToolAll = iota
+	tabToolNew
+	tabToolConnections
+	tabToolBookmarks
+)
+
+// allTabsShown tells whether the "All tabs" button shows: while the tabs
+// overflow their strip.
+func (thisRef *paneWidgets) allTabsShown() bool {
+	return !thisRef.tabTools.Items()[tabToolAll].Hidden
+}
+
 // allTabsAt is where the "All tabs" menu opens: under its button, or under
 // the strip's start while every tab fits (the button hidden), as the web's.
 func (thisRef *paneWidgets) allTabsAt() paint2d.Point {
-	if thisRef.allTabs.Visible() {
-		return below(thisRef.allTabs, 0)
+	if thisRef.allTabsShown() {
+		return below(thisRef.tabTools, tabToolAll)
 	}
 	b := widget.DeviceBounds(thisRef.tabs)
 	return paint2d.Pt(b.Min.X, b.Max.Y)
