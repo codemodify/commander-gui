@@ -65,6 +65,7 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	// connections, bookmarks
 	// a tab's close mark and its pin are the strip's to draw
 	thisRef.tabs = uiid.Part("tab.pinned", uiid.Part("tab.close", widgets.NewBrowserTabs()))
+	thisRef.tabs.Transparent = true // the tab band's colour under, between and past the tabs, as the web's (goframework #108)
 	thisRef.wireTabs()
 	overflow := uiid.Tool("tabRow.allTabs", tool("list", "All tabs", nil))
 	overflow.Hidden = true

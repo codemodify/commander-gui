@@ -3,6 +3,9 @@ package panes
 import (
 	"context"
 	"fmt"
+	_ "goframework.io/desktop-ui-themes-win95"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -139,4 +142,53 @@ func TestLiveManyTabs(t *testing.T) {
 // allTabsRect is the "All tabs" button's place in the window.
 func allTabsRect(ui *paneWidgets) paint2d.Rect {
 	return widget.LocalToWindow(ui.tabTools, ui.tabTools.ItemRect(tabToolAll))
+}
+
+// TestTheTabsShowTheBand: the pane's tab strip is clear (goframework
+// #108's Transparent), so the tab band's colour shows past the tabs, as the
+// web's tabs stand on their row: a colour set on the band is the colour
+// the strip shows beside its last tab.
+func TestTheTabsShowTheBand(t *testing.T) {
+	application := ui.New(ui.Options{Headless: true})
+	caller := noDaemon{}
+	a := app.New(context.Background(), application, app.APIs{
+		Files: api.NewFiles(caller), Jobs: api.NewJobs(caller), Terminals: api.NewTerminals(caller),
+		Connections: api.NewConnections(caller), Desktop: api.NewDesktop(caller), Daemon: api.NewDaemon(caller),
+	}, api.NewWorkspace(caller))
+	window, err := application.NewWindow(platform.WindowOptions{Title: "commander", Width: 1000, Height: 500})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Window = window
+	Init(a)
+	p := window.Content().(*root).p
+	left := p.panes[api.LeftPane].ui
+	left.tabs.AddTab(widgets.BrowserTab{Title: "home", Data: "1"})
+	left.tabs.AddTab(widgets.BrowserTab{Title: "docs", Data: "2"})
+	// a look whose tab strip paints a bar of its own (the web's does not)
+	theme := application.Theme()
+	theme.Pack = "win95"
+	application.SetTheme(theme)
+	if application.Theme().Pack != "win95" {
+		t.Skip("win95's look is not linked")
+	}
+	for range 6 {
+		application.PumpOnce()
+	}
+	// a colour no look's strip has, set once commander has painted the band
+	left.tabBand.Color = paint2d.RGB(0x8a/255.0, 0x5c/255.0, 0xc8/255.0)
+	left.tabBand.Invalidate()
+	application.PumpOnce()
+	if folder := os.Getenv("COMMANDER_SHOTS"); folder != "" {
+		window.WritePNG(filepath.Join(folder, "tabs-on-the-band.png"))
+	}
+	frame := window.Capture()
+	strip := widget.DeviceBounds(left.tabs)
+	scale := window.Scale()
+	x, y := int((strip.Max.X-6)*scale), int((strip.Min.Y+strip.Dy()/2)*scale) // past the last tab, before the tools
+	band := left.tabBand.Color
+	want := [3]int{int(band.R*255 + 0.5), int(band.G*255 + 0.5), int(band.B*255 + 0.5)}
+	if got := pixel(frame, x, y); !near(got, want, 6) {
+		t.Errorf("the strip past its tabs at %d,%d is %v, want the band's %v", x, y, got, want)
+	}
 }
