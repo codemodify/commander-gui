@@ -65,7 +65,7 @@ func TestTheTitleBarSetting(t *testing.T) {
 	}
 	hint := false
 	for _, child := range s.titleBar.Parent().Children() {
-		if label, ok := child.(*widgets.Label); ok && label.Text == "applies when commander-gui starts" {
+		if label, ok := child.(*widgets.Label); ok && label.Text == model.TitleBarHint {
 			hint = true
 		}
 	}
