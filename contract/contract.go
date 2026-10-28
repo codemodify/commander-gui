@@ -10,7 +10,11 @@
 // code as the web's generator reads its markup; the keys from the help's
 // table (model.Keymap, which the panes' keymap tests hold bound); the
 // settings and themes from the features' own tables. An item the desktop
-// cannot have is in NotApplicable, with why.
+// cannot have is in NotApplicable, with why. The other way, TestExtras
+// fails on a part of the desktop's own the contract has not (an ID the
+// code gives, a menu row or a button made with no ID: Unnamed) unless
+// Extras lists it with why; TestListLook holds the list (its columns,
+// header, rows' icons by kind, names) to the contract's.
 //
 // The scenario driver (scenarios_test.go, TestScenarios) plays every
 // scenario in a headless window against the daemon commander-wui's runner
@@ -28,6 +32,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -57,6 +62,33 @@ var NotApplicable = map[string]string{
 // has or the contract no longer holds to it. None now.
 var Waiting = map[string]int{}
 
+// Extras are the desktop's own parts, which the contract (the web) has
+// not: the IDs its code names that the contract does not hold to the
+// desktop, and the menu rows and buttons it makes with no ID ("row
+// <words>", "button <words>"; "{…}" the words the code fills in: Unnamed),
+// each with why it is kept: "approved: …" a difference the owner wants,
+// "to confirm with the owner: …" one not decided yet. TestExtras fails on
+// one of the code's that is not here, and on one here the code no longer
+// has or the contract now holds. (The parts the contract gives the
+// desktop alone, uitable.ts's otherFields and dialogs with "uis", are the
+// contract's: the title bar's setting, F12's question.)
+var Extras = map[string]string{
+	// the system tray (commander/features.md: the desktop UI's own)
+	"row Open commander": "approved: the system tray's menu (features.md's \"the system tray icon\"): brings the window back",
+	"row Jobs…":          "approved: the system tray's menu: the Ops Q",
+	"row Sync jobs…":     "approved: the system tray's menu: the Sync Jobs",
+	"row Stop daemon":    "approved: the system tray's menu: stops the daemon",
+	"row Quit":           "approved: the system tray's menu: quits (F12's question, the contract's quit dialog)",
+
+	// not decided
+	"row clear the stash":     "to confirm with the owner: the stash menu's \"clear the stash\" (the web empties it chip by chip, its ×; the terminal has the row too)",
+	"row copy to {…}":         "to confirm with the owner: a stashed place's submenu repeats the drop dialog's Copy, which dragging its chip onto a pane opens here as on the web (the terminal has the submenu for want of drag and drop)",
+	"row move to {…}":         "to confirm with the owner: a stashed place's submenu: the drop dialog's Move (see copy to)",
+	"row queue a copy to {…}": "to confirm with the owner: a stashed place's submenu: the drop dialog's Copy Q (see copy to)",
+	"row queue a move to {…}": "to confirm with the owner: a stashed place's submenu: the drop dialog's Move Q (see copy to)",
+	"row show it":             "to confirm with the owner: a stashed place's submenu: what the web's click on the stash menu's entry does (here the click opens the submenu)",
+}
+
 // Contract is contract.json, the parts the desktop reads.
 type Contract struct {
 	Version int `json:"version"`
@@ -71,6 +103,7 @@ type Contract struct {
 	Fields   []Thing `json:"fields"`
 	Menus    []Menu  `json:"menus"`
 	Dialogs  []Thing `json:"dialogs"`
+	List     List    `json:"list"`
 	Settings []struct {
 		Key string `json:"key"`
 	} `json:"settings"`
@@ -93,6 +126,47 @@ type Thing struct {
 	Setting *FieldSetting `json:"setting"`
 	// Layout is a dialog's layout (layout.go)
 	Layout *Layout `json:"layout"`
+}
+
+// List is the file list (contract.json's list): its columns left to
+// right, its header, its rows' icons by kind, its names' words.
+type List struct {
+	Columns []struct {
+		ID       string `json:"id"`
+		Title    string `json:"title"`
+		Align    string `json:"align"`
+		Sortable bool   `json:"sortable"`
+	} `json:"columns"`
+	Header struct {
+		Case     string `json:"case"`
+		SortMark struct {
+			Ascending  string `json:"ascending"`
+			Descending string `json:"descending"`
+		} `json:"sortMark"`
+	} `json:"header"`
+	RowIcons []struct {
+		Kind string `json:"kind"`
+		Icon string `json:"icon"`
+	} `json:"rowIcons"`
+	Name struct {
+		Text string `json:"text"`
+	} `json:"name"`
+	Link struct {
+		Text string `json:"text"`
+		Icon string `json:"icon"`
+	} `json:"link"`
+}
+
+// RowIcon is the pkg/icons name of the rows' icon of a kind ("folder",
+// "file"), the sprite's ID without "icon-"; "" for a kind the contract
+// has not.
+func (thisRef *Contract) RowIcon(kind string) string {
+	for _, one := range thisRef.List.RowIcons {
+		if one.Kind == kind {
+			return strings.TrimPrefix(one.Icon, "icon-")
+		}
+	}
+	return ""
 }
 
 // FieldSetting is the workspace setting a field keeps: its key, values
@@ -229,6 +303,202 @@ type Coverage struct {
 	Has, Missing []string
 	Left         map[string]string
 	Waiting      map[string]int
+}
+
+// IDs are the contract's IDs the desktop is held to, or may have: its
+// buttons', fields', dialogs', menus' and their rows' ("menu.item"; a
+// listed entry's "menu.entry"), but those it gives other UIs alone.
+func (thisRef *Contract) IDs() map[string]bool {
+	ids := map[string]bool{}
+	mine := func(uis []string) bool { return len(uis) == 0 || slices.Contains(uis, UI) }
+	for _, list := range [][]Thing{thisRef.Buttons, thisRef.Fields, thisRef.Dialogs} {
+		for _, one := range list {
+			if mine(one.UIs) {
+				ids[one.ID] = true
+			}
+		}
+	}
+	for _, menu := range thisRef.Menus {
+		ids[menu.ID] = true
+		var walk func(items []MenuItem)
+		walk = func(items []MenuItem) {
+			for _, one := range items {
+				if one.ID != "" && mine(one.UIs) {
+					ids[menu.ID+"."+one.ID] = true
+				}
+				walk(one.Children)
+			}
+		}
+		walk(menu.Items)
+		if menu.Entries != "" {
+			ids[menu.ID+".entry"] = true
+		}
+	}
+	return ids
+}
+
+// Extra are the desktop's own parts, sorted: the IDs the code gives
+// (Given) that the contract does not hold to the desktop, and the menu
+// rows and buttons the code makes with no ID (Unnamed: "row <words>",
+// "button <words>").
+func Extra(contract *Contract, given map[string]map[string]bool, unnamed []string) []string {
+	ids := contract.IDs()
+	var extra []string
+	for _, kind := range []string{"part", "item", "any"} {
+		for id := range given[kind] {
+			if !ids[id] && !slices.Contains(extra, id) {
+				extra = append(extra, id)
+			}
+		}
+	}
+	for _, one := range unnamed {
+		if !slices.Contains(extra, one) {
+			extra = append(extra, one)
+		}
+	}
+	sort.Strings(extra)
+	return extra
+}
+
+// makers are the calls that make a menu's row or a button, by what they
+// make, and the place of their words among the arguments (and of the
+// action, -1 none: a row whose action is nil is words, as "(none)").
+var makers = map[string]struct {
+	what          string
+	words, action int
+}{
+	"widgets.Item":          {"row", 0, 1},
+	"widgets.ItemIcon":      {"row", 1, 2},
+	"item":                  {"row", 1, 2}, // panes' row makers
+	"named":                 {"row", 1, 2},
+	"widgets.NewButton":     {"button", 0, 1},
+	"widgets.NewKeyButton":  {"button", 1, 2},
+	"widgets.NewLinkButton": {"button", 0, -1},
+	"widgets.NewIconButton": {"button", 1, 2},
+	"iconButton":            {"button", 1, 2}, // features' icon button
+	"card.Button":           {"button", 1, 3},
+}
+
+// Unnamed are the menu rows and buttons this repository's code makes with
+// no ID, sorted, each "row <words>" or "button <words>" (a part of words
+// the code fills in "{…}"): a maker's call (makers) whose words are
+// written in the call that is no argument of a call of package uiid
+// (through disabled(…) or not), nor card.Button with an ID. A row whose action is nil is words, not one.
+func Unnamed(repo string) ([]string, error) {
+	found := map[string]bool{}
+	files := token.NewFileSet()
+	err := filepath.WalkDir(repo, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if name := entry.Name(); path != repo && (strings.HasPrefix(name, ".") || name == "testdata" || name == "contract") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		parsed, err := parser.ParseFile(files, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		var stack []ast.Node
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			if node == nil {
+				stack = stack[:len(stack)-1]
+				return true
+			}
+			stack = append(stack, node)
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			maker, ok := makers[callName(call.Fun)]
+			if !ok || maker.words >= len(call.Args) {
+				return true
+			}
+			words, written := wordsOf(call.Args[maker.words])
+			if !written {
+				return true
+			}
+			if maker.action >= 0 && maker.action < len(call.Args) {
+				if ident, isIdent := call.Args[maker.action].(*ast.Ident); isIdent && ident.Name == "nil" {
+					return true
+				}
+			}
+			if callName(call.Fun) == "card.Button" {
+				if id, isLiteral := call.Args[0].(*ast.BasicLit); isLiteral && id.Value != `""` {
+					return true
+				}
+			}
+			// named: an argument of a call of uiid's, the row through
+			// disabled(…) or not
+			for at := len(stack) - 2; at >= 0; at-- {
+				outer, isCall := stack[at].(*ast.CallExpr)
+				if !isCall {
+					break
+				}
+				name := callName(outer.Fun)
+				if strings.HasPrefix(name, "uiid.") {
+					return true
+				}
+				if name != "disabled" {
+					break
+				}
+			}
+			found[maker.what+" "+words] = true
+			return true
+		})
+		return nil
+	})
+	return slices.Sorted(maps.Keys(found)), err
+}
+
+// callName is a call's function as written: "widgets.Item", "item",
+// "uiid.Named" (of uiid.Named[T]).
+func callName(fun ast.Expr) string {
+	if index, ok := fun.(*ast.IndexExpr); ok {
+		fun = index.X
+	}
+	switch fun := fun.(type) {
+	case *ast.Ident:
+		return fun.Name
+	case *ast.SelectorExpr:
+		if pkg, ok := fun.X.(*ast.Ident); ok {
+			return pkg.Name + "." + fun.Sel.Name
+		}
+	}
+	return ""
+}
+
+// wordsOf are the words an expression writes: a string literal's, or a
+// sum of strings with a literal in it ("{…}" for the parts the code
+// fills in); written is false when no literal is in it.
+func wordsOf(expr ast.Expr) (words string, written bool) {
+	switch expr := expr.(type) {
+	case *ast.BasicLit:
+		if expr.Kind == token.STRING {
+			text, err := strconv.Unquote(expr.Value)
+			return text, err == nil
+		}
+	case *ast.BinaryExpr:
+		if expr.Op == token.ADD {
+			left, l := wordsOf(expr.X)
+			right, r := wordsOf(expr.Y)
+			if !l {
+				left = "{…}"
+			}
+			if !r {
+				right = "{…}"
+			}
+			return left + right, l || r
+		}
+	case *ast.ParenExpr:
+		return wordsOf(expr.X)
+	}
+	return "", false
 }
 
 // Cover says which of the contract's items the desktop has.

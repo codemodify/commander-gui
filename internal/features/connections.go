@@ -226,7 +226,7 @@ func (thisRef *connections) volumeItems(pane string, volumes []api.Volume) []*wi
 			text += "    " + volume.Place.Path
 		}
 		place := volume.Place
-		items = append(items, uiid.Item("connections.volume", widgets.Item(widgets.EscapeMnemonic(text), func() { thisRef.open(pane, place) })))
+		items = append(items, uiid.Item("connections.entry", widgets.Item(widgets.EscapeMnemonic(text), func() { thisRef.open(pane, place) })))
 	}
 	return items
 }
@@ -241,7 +241,7 @@ func (thisRef *connections) hostItems(pane string, hosts []api.Host, sftp bool) 
 	// button ("int") a terminal there in a new tab
 	for _, host := range hosts {
 		host := host
-		row := uiid.Item("connections.host", widgets.Item(widgets.EscapeMnemonic(host.Alias), nil))
+		row := uiid.Item("connections.entry", widgets.Item(widgets.EscapeMnemonic(host.Alias), nil))
 		row.Subtitle = strings.Trim(host.User+"@"+host.HostName, "@")
 		if sftp {
 			row.OnClick = func() { thisRef.openHost(pane, host) }

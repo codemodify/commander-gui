@@ -43,7 +43,7 @@ type panesUI struct {
 
 // Init makes the window's content.
 func Init(a *app.App) {
-	p := &panesUI{a: a, panes: map[string]*paneView{}, columns: columns.Default}
+	p := &panesUI{a: a, panes: map[string]*paneView{}, columns: ListColumns}
 	for _, id := range app.Panes {
 		pane := newPaneView(p, id)
 		pane.ui = newPaneWidgets(pane)

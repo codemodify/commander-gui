@@ -34,6 +34,54 @@ import (
 // on rows and between them), and the line under the rows (a folder that
 // could not be listed, a search that found nothing).
 
+// The list's look, as commander-web's (its uitable.ts's fileList, the
+// contract's list): the columns pkg/columns' (/columns.json's), each row's
+// icon by its kind in the icon column (pkg/icons' names), a link's target
+// after its name and two spaces behind the target's icon, the header's
+// titles in capitals with the sort's mark after the sorted one's. The
+// contract's coverage test holds them to the contract.
+var (
+	// ListColumns are the list's columns, left to right.
+	ListColumns = columns.Default
+	// RowIcons are the rows' icons by kind: "folder" (a folder, a link to
+	// one, ".."), "file" (any other entry).
+	RowIcons = map[string]string{"folder": "folder", "file": "file"}
+	// SortMarks are the marks after the sorted column's title.
+	SortMarks = struct{ Ascending, Descending string }{" ▲", " ▼"}
+)
+
+// The list's other words and marks: a link's target's icon, what goes
+// between the name and it (LinkGap); the header in capitals.
+const (
+	LinkIcon      = "target"
+	LinkGap       = "  "
+	HeaderCapital = true
+)
+
+// rowKind is a row's kind of icon: "folder" or "file".
+func rowKind(item *Item) string {
+	if item.Folder {
+		return "folder"
+	}
+	return "file"
+}
+
+// RowLook is what row i paints of its icons, for the contract's scenario
+// driver: the icon column's icon, and for a link with a target the mark
+// before the target (LinkIcon) and the target; "" where there is none.
+func (thisRef *fileList) RowLook(i int) (icon, mark, target string) {
+	pane := thisRef.pane
+	if i < 0 || i >= len(pane.rows) {
+		return "", "", ""
+	}
+	item := pane.rows[i]
+	icon = RowIcons[rowKind(item)]
+	if !(pane.searching() && item.Found) && item.Entry.Kind == "link" && item.Entry.Target != "" {
+		mark, target = LinkIcon, item.Entry.Target
+	}
+	return icon, mark, target
+}
+
 // The list's metrics, design pixels (index.html's .row and .col-hdr).
 const (
 	listFont = 13
@@ -135,7 +183,11 @@ func (thisRef *fileList) setColumns() {
 	model := thisRef.pane.p.columns
 	made := make([]widgets.TableColumn, len(model))
 	for i, column := range model {
-		one := widgets.TableColumn{Title: upper(column.Title), Sortable: column.Sortable, MinWidth: float32(column.MinWidth)}
+		title := column.Title
+		if HeaderCapital {
+			title = upper(title)
+		}
+		one := widgets.TableColumn{Title: title, Sortable: column.Sortable, MinWidth: float32(column.MinWidth)}
 		switch column.Align {
 		case "right":
 			one.Align = style.AlignEnd
@@ -273,11 +325,7 @@ func (thisRef *fileList) paintRow(ctx *paint2d.Context, box paint2d.Rect, cells 
 		}
 		switch column.ID {
 		case "icon":
-			icon := "file"
-			if item.Folder {
-				icon = "folder"
-			}
-			drawIcon(ctx, icon, paint2d.XYWH(cell.Min.X, cell.Min.Y, dp(thisRef, 18), cell.Dy()), dp(thisRef, 14), ink)
+			drawIcon(ctx, RowIcons[rowKind(item)], paint2d.XYWH(cell.Min.X, cell.Min.Y, dp(thisRef, 18), cell.Dy()), dp(thisRef, 14), ink)
 		case "name":
 			thisRef.paintName(ctx, item, cell, pane.searching(), selected, cursor, ink)
 		case "size":
@@ -309,9 +357,9 @@ func (thisRef *fileList) paintHeader(ctx *paint2d.Context, band paint2d.Rect, ce
 		title := thisRef.Columns[i].Title
 		if i == thisRef.SortCol && title != "" {
 			if thisRef.SortAsc {
-				title += " ▲"
+				title += SortMarks.Ascending
 			} else {
-				title += " ▼"
+				title += SortMarks.Descending
 			}
 		}
 		align := 0
@@ -348,13 +396,13 @@ func (thisRef *fileList) paintName(ctx *paint2d.Context, item *Item, cell paint2
 	text := fit(face, entry.Name, cell.Dx())
 	drawText(ctx, face, text, cell, 0, col)
 	if entry.Kind == "link" && entry.Target != "" {
-		x := cell.Min.X + face.Advance(entry.Name+" ")
+		x := cell.Min.X + face.Advance(entry.Name+LinkGap)
 		if x >= cell.Max.X {
 			return
 		}
 		dim := ink.WithAlpha(0.6)
 		size := dp(thisRef, 11)
-		drawIcon(ctx, "target", paint2d.XYWH(x, cell.Min.Y, size, cell.Dy()), size, dim)
+		drawIcon(ctx, LinkIcon, paint2d.XYWH(x, cell.Min.Y, size, cell.Dy()), size, dim)
 		x += size + dp(thisRef, 2)
 		tail := font(thisRef, 11, false)
 		drawText(ctx, tail, fit(tail, entry.Target, max(0, cell.Max.X-x)), paint2d.XYWH(x, cell.Min.Y, max(0, cell.Max.X-x), cell.Dy()), 0, dim)

@@ -78,7 +78,7 @@ type result struct {
 // verbs are the steps' names (commander-wui's contract/scenario.ts).
 var verbs = []string{
 	"go", "activate", "cursor", "press", "type", "fill", "click", "pick", "dragTab",
-	"expectPlace", "expectRow", "expectNoRow", "expectOrder", "expectCursor", "expectSelection", "expectDialog", "expectNoDialog", "expectMenu", "expectNoMenu",
+	"expectPlace", "expectRow", "expectNoRow", "expectOrder", "expectCursor", "expectRowIcon", "expectSelection", "expectDialog", "expectNoDialog", "expectMenu", "expectNoMenu",
 	"expectMenuItem", "expectButton", "expectTabs", "expectFile", "expectNoFile", "expectViewer", "expectSetting", "expectTheme", "expectTerminal",
 }
 
@@ -662,6 +662,22 @@ func (thisRef *driver) table(pane string) *widgets.TableView {
 	return found
 }
 
+// rowLooker is a pane's list as the scenarios read its rows' icons.
+type rowLooker interface {
+	RowLook(row int) (icon, mark, target string)
+}
+
+// list is a pane's list.
+func (thisRef *driver) list(pane string) rowLooker {
+	var found rowLooker
+	widget.Walk(thisRef.paneRoot(pane), func(c widget.Component) {
+		if list, ok := c.(rowLooker); ok && found == nil {
+			found = list
+		}
+	})
+	return found
+}
+
 // rows are the names a pane's list shows, in order (all of them, in sight
 // or not).
 func (thisRef *driver) rows(pane string) []string {
@@ -1105,6 +1121,44 @@ func (thisRef *driver) step(step map[string]any) error {
 			return err
 		}
 		return thisRef.until("the cursor on "+name, timeout, func() bool { return thisRef.cursorName(pane) == name }, func() string { return thisRef.cursorName(pane) })
+
+	case "expectRowIcon":
+		name, err := text("expectRowIcon")
+		if err != nil {
+			return err
+		}
+		kind, _ := step["icon"].(string)
+		target, link := step["target"].(string)
+		want := thisRef.contract.RowIcon(kind)
+		if want == "" {
+			return fmt.Errorf("the contract's rows have no icon %q", kind)
+		}
+		look := func() (icon, mark, shown string, ok bool) {
+			index := slices.Index(thisRef.rows(pane), name)
+			list := thisRef.list(pane)
+			if index < 0 || list == nil {
+				return "", "", "", false
+			}
+			icon, mark, shown = list.RowLook(index)
+			return icon, mark, shown, true
+		}
+		what := "the row " + name + " with the icon " + want
+		if link {
+			what += " and the target " + target
+		}
+		return thisRef.until(what, timeout, func() bool {
+			icon, mark, shown, ok := look()
+			if !ok || icon != want {
+				return false
+			}
+			if link {
+				return mark == strings.TrimPrefix(thisRef.contract.List.Link.Icon, "icon-") && shown == target
+			}
+			return mark == ""
+		}, func() string {
+			icon, mark, shown, ok := look()
+			return fmt.Sprintf("listed %v, icon %q, mark %q, target %q", ok, icon, mark, shown)
+		})
 
 	case "expectSelection":
 		want := []string{}
