@@ -327,17 +327,15 @@ func (thisRef *panesUI) cdInto(paneID string) {
 	})
 }
 
-// stashMenu is the stash's (Ctrl+Shift+F then M then V): each stashed
-// place's menu, as dragging its chip onto a pane does (copied or moved
-// into the pane's folder), shown, taken out; and clearing the stash.
+// stashMenu is the stash's (Ctrl+Shift+F then M then V), as the web's:
+// clear the stash, then the stashed places: one picked is shown (its
+// folder, the cursor on it), its row's × takes it out. Copying or moving
+// one is dragging its chip onto a pane (the drop dialog).
 func (thisRef *panesUI) stashMenu(paneID string) {
 	pane := thisRef.panes[paneID]
-	target, ok := pane.folder()
-	writable := ok && !pane.readOnly()
-	into := pane.display()
 	stash := thisRef.state().Stash
 	menu := []*widgets.MenuItem{
-		disabled(item("trash", "clear the stash", func() { thisRef.apply("Stash", api.Command{ClearStash: true}) }), len(stash) == 0),
+		uiid.Item("stash.clear", disabled(item("trash", "clear the stash", func() { thisRef.apply("Stash", api.Command{ClearStash: true}) }), len(stash) == 0)),
 		separator(),
 	}
 	if len(stash) == 0 {
@@ -345,31 +343,26 @@ func (thisRef *panesUI) stashMenu(paneID string) {
 	}
 	for _, place := range stash {
 		place := place
-		start := func(kind api.JobKind, queue bool) func() {
-			return func() {
-				thisRef.start(api.JobRequest{Kind: kind, Sources: []api.Place{place}, Target: target, Queue: queue}, nil)
-			}
-		}
 		icon := "file"
 		if thisRef.stash.folders[placeKey(place)] {
 			icon = "folder"
 		}
-		one := uiid.Item("stash.entry", &widgets.MenuItem{Text: widgets.EscapeMnemonic(base(place)), Subtitle: place.Path, Icon: toolIcon(icon), Submenu: []*widgets.MenuItem{
-			disabled(named("copy", "copy to "+into, start(api.CopyJob, false)), !writable),
-			disabled(named("cut", "move to "+into, start(api.MoveJob, false)), !writable),
-			disabled(named("copy", "queue a copy to "+into, start(api.CopyJob, true)), !writable),
-			disabled(named("cut", "queue a move to "+into, start(api.MoveJob, true)), !writable),
-			separator(),
-			item("folder", "show it", func() {
-				if up, has := parent(place); has {
-					if tab, found := pane.folderTab(); found {
-						pane.expect(tab.ID, up, base(place))
-						thisRef.navigate(paneID, up)
-					}
-				}
-			}),
-			// the web's × on the entry's row (a menu row here)
-			uiid.Item("stash.list.remove", item("close", "remove from the stash", func() { thisRef.apply("Stash", api.Command{RemoveStash: []api.Place{place}}) })),
+		one := uiid.Item("stash.entry", named(icon, base(place), func() {
+			up, has := parent(place)
+			if !has {
+				return
+			}
+			tab, found := pane.folderTab()
+			if !found {
+				thisRef.newTab(paneID, &up)
+				return
+			}
+			pane.expect(tab.ID, up, base(place))
+			thisRef.navigate(paneID, up)
+		}))
+		one.Subtitle = place.Path
+		one.Action = uiid.Action("stash.list.remove", &widgets.MenuAction{Icon: toolIcon("close"), Tip: "Remove from stash", OnClick: func() {
+			thisRef.apply("Stash", api.Command{RemoveStash: []api.Place{place}})
 		}})
 		menu = append(menu, one)
 	}

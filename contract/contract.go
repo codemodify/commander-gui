@@ -79,14 +79,6 @@ var Extras = map[string]string{
 	"row Sync jobs…":     "approved: the system tray's menu: the Sync Jobs",
 	"row Stop daemon":    "approved: the system tray's menu: stops the daemon",
 	"row Quit":           "approved: the system tray's menu: quits (F12's question, the contract's quit dialog)",
-
-	// not decided
-	"row clear the stash":     "to confirm with the owner: the stash menu's \"clear the stash\" (the web empties it chip by chip, its ×; the terminal has the row too)",
-	"row copy to {…}":         "to confirm with the owner: a stashed place's submenu repeats the drop dialog's Copy, which dragging its chip onto a pane opens here as on the web (the terminal has the submenu for want of drag and drop)",
-	"row move to {…}":         "to confirm with the owner: a stashed place's submenu: the drop dialog's Move (see copy to)",
-	"row queue a copy to {…}": "to confirm with the owner: a stashed place's submenu: the drop dialog's Copy Q (see copy to)",
-	"row queue a move to {…}": "to confirm with the owner: a stashed place's submenu: the drop dialog's Move Q (see copy to)",
-	"row show it":             "to confirm with the owner: a stashed place's submenu: what the web's click on the stash menu's entry does (here the click opens the submenu)",
 }
 
 // Contract is contract.json, the parts the desktop reads.
@@ -532,11 +524,6 @@ func Cover(contract *Contract, given map[string]map[string]bool) Coverage {
 	}
 	for _, button := range contract.Buttons {
 		has := part(button.ID)
-		// a menu row's own button may be a row of the desktop's, in the
-		// entry's submenu (the stash's entries' remove)
-		if strings.HasPrefix(button.Where, "menu:") {
-			has = has || given["item"][button.ID]
-		}
 		// a dialog's title-bar close (×) is its card's: every dialog of
 		// the desktop's has one
 		if dialog, ok := strings.CutSuffix(button.ID, ".x"); ok && button.Where == "dialog:"+dialog {
