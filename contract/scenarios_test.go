@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -179,9 +180,10 @@ func TestScenarios(t *testing.T) {
 		coverage := Cover(contract, given)
 		out.Coverage.Has, out.Coverage.Missing, out.Coverage.Waiting = coverage.Has, coverage.Missing, coverage.Waiting
 		if len(only) == 0 {
-			has, missing := layoutCoverage(contract, shots)
+			has, missing, waiting := layoutCoverage(contract, shots)
 			out.Coverage.Has = append(out.Coverage.Has, has...)
 			out.Coverage.Missing = append(out.Coverage.Missing, missing...)
+			maps.Copy(out.Coverage.Waiting, waiting)
 		}
 	}
 	if out.Coverage.Missing == nil {

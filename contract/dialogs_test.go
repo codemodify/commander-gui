@@ -88,8 +88,10 @@ func framesFolder(s session) string {
 // layoutCoverage is the pass's outcome as coverage: "layout:<dialog>" had
 // when every shot of it is laid out as the web's; missing when one is not,
 // or when the pass opens none of it and LayoutElsewhere does not say where
-// it is checked.
-func layoutCoverage(contract *Contract, shots []shot) (has, missing []string) {
+// it is checked; waiting, of the missing, those of a dialog the desktop
+// waits for (Waiting's "dialog:<dialog>"), by the gap's number.
+func layoutCoverage(contract *Contract, shots []shot) (has, missing []string, waiting map[string]int) {
+	waiting = map[string]int{}
 	bad := map[string]bool{}
 	seen := map[string]bool{}
 	for _, one := range shots {
@@ -105,13 +107,31 @@ func layoutCoverage(contract *Contract, shots []shot) (has, missing []string) {
 		switch {
 		case bad[dialog.ID] || (!seen[dialog.ID] && LayoutElsewhere[dialog.ID] == ""):
 			missing = append(missing, "layout:"+dialog.ID)
+			if gap, waits := Waiting["dialog:"+dialog.ID]; waits {
+				waiting["layout:"+dialog.ID] = gap
+			}
 		default:
 			has = append(has, "layout:"+dialog.ID)
 		}
 	}
 	sort.Strings(has)
 	sort.Strings(missing)
-	return has, missing
+	return has, missing, waiting
+}
+
+// TestLayoutCoverageWaiting: a dialog's layout the pass does not check
+// is missing, and waiting when the dialog waits on a goframework gap
+// (Waiting's "dialog:<dialog>"), by the same gap; a dialog laid out as the
+// web's is had.
+func TestLayoutCoverageWaiting(t *testing.T) {
+	contract := &Contract{Dialogs: []Thing{{ID: "viewerSearch"}, {ID: "confirm"}, {ID: "notOpened"}}}
+	has, missing, waiting := layoutCoverage(contract, []shot{{name: "confirm", dialog: "confirm"}})
+	if fmt.Sprint(has) != "[layout:confirm]" || fmt.Sprint(missing) != "[layout:notOpened layout:viewerSearch]" {
+		t.Errorf("has %v, missing %v", has, missing)
+	}
+	if fmt.Sprint(waiting) != fmt.Sprintf("map[layout:viewerSearch:%d]", Waiting["dialog:viewerSearch"]) || Waiting["dialog:viewerSearch"] == 0 {
+		t.Errorf("waiting %v", waiting)
+	}
 }
 
 // dialogPass opens every dialog in turn (a fresh home and window where a
