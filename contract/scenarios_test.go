@@ -792,7 +792,9 @@ func (thisRef *driver) menuText() string {
 	return fmt.Sprintf("%q", rows)
 }
 
-// texts are the words under c: its labels', its text views'.
+// texts are the words under c: its labels', its text views', the rows a
+// file viewer shows (what it tells the accessibility tree, not its status
+// line).
 func texts(c widget.Component) string {
 	var out []string
 	widget.Walk(c, func(c widget.Component) {
@@ -801,22 +803,35 @@ func texts(c widget.Component) string {
 			out = append(out, c.Text)
 		case *widgets.TextArea:
 			out = append(out, c.Text)
+		case *widgets.Viewer:
+			if c.Host() != nil {
+				var node a11y.Node
+				c.Describe(&node)
+				out = append(out, node.Value)
+			}
 		}
 	})
 	return strings.Join(out, "\n")
 }
 
-// viewer tells whether a quick viewer shows, and its words.
-func (thisRef *driver) viewer() (bool, string) {
-	var shown []string
+// viewer tells whether a quick viewer shows, its words, and the line of
+// its first row when it shows a file in its Viewer (exact: counted, not
+// estimated).
+func (thisRef *driver) viewer() (shown bool, words string, line int64, exact bool) {
+	var all []string
 	for _, root := range thisRef.roots("", "") {
 		widget.Walk(root, func(c widget.Component) {
 			if c.Name() == "quickViewer" {
-				shown = append(shown, texts(c))
+				all = append(all, texts(c))
+				widget.Walk(c, func(c widget.Component) {
+					if view, ok := c.(*widgets.Viewer); ok && view.Host() != nil && line == 0 {
+						line, exact = view.Line()
+					}
+				})
 			}
 		})
 	}
-	return len(shown) > 0, strings.Join(shown, "\n")
+	return len(all) > 0, strings.Join(all, "\n"), line, exact
 }
 
 // terminal is the text a pane's terminal shows (what it tells the
@@ -1211,10 +1226,10 @@ func (thisRef *driver) step(step map[string]any) error {
 
 	case "expectMenuItem":
 		id, _ := step["expectMenuItem"].(string)
-		dimmed := flag("dimmed")
+		dimmed, lit := flag("dimmed"), flag("lit")
 		return thisRef.until("the menu item "+id, timeout, func() bool {
 			row := thisRef.menuItem(id)
-			return row != nil && (dimmed == nil || row.Disabled == *dimmed)
+			return row != nil && (dimmed == nil || row.Disabled == *dimmed) && (lit == nil || (row.Checkable && row.Checked) == *lit)
 		}, thisRef.menuText)
 
 	case "expectButton":
@@ -1297,10 +1312,17 @@ func (thisRef *driver) step(step map[string]any) error {
 				return err
 			}
 		}
+		var line int64
+		if number, ok := step["line"].(float64); ok {
+			line = int64(number)
+		}
 		return thisRef.until(fmt.Sprintf("the viewer showing %v", want), timeout, func() bool {
-			shown, now := thisRef.viewer()
-			return shown == want && (!want || strings.Contains(now, words))
-		}, func() string { shown, now := thisRef.viewer(); return fmt.Sprintf("shown %v: %.200q", shown, now) })
+			shown, now, first, exact := thisRef.viewer()
+			return shown == want && (!want || strings.Contains(now, words) && (line == 0 || exact && first == line))
+		}, func() string {
+			shown, now, first, exact := thisRef.viewer()
+			return fmt.Sprintf("shown %v, its first line %d (exact %v): %.200q", shown, first, exact, now)
+		})
 
 	case "expectSetting":
 		key, _ := step["expectSetting"].(string)

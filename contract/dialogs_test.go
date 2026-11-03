@@ -124,12 +124,14 @@ func layoutCoverage(contract *Contract, shots []shot) (has, missing []string, wa
 // (Waiting's "dialog:<dialog>"), by the same gap; a dialog laid out as the
 // web's is had.
 func TestLayoutCoverageWaiting(t *testing.T) {
-	contract := &Contract{Dialogs: []Thing{{ID: "viewerSearch"}, {ID: "confirm"}, {ID: "notOpened"}}}
+	Waiting["dialog:waiting"] = 999
+	defer delete(Waiting, "dialog:waiting")
+	contract := &Contract{Dialogs: []Thing{{ID: "waiting"}, {ID: "confirm"}, {ID: "notOpened"}}}
 	has, missing, waiting := layoutCoverage(contract, []shot{{name: "confirm", dialog: "confirm"}})
-	if fmt.Sprint(has) != "[layout:confirm]" || fmt.Sprint(missing) != "[layout:notOpened layout:viewerSearch]" {
+	if fmt.Sprint(has) != "[layout:confirm]" || fmt.Sprint(missing) != "[layout:notOpened layout:waiting]" {
 		t.Errorf("has %v, missing %v", has, missing)
 	}
-	if fmt.Sprint(waiting) != fmt.Sprintf("map[layout:viewerSearch:%d]", Waiting["dialog:viewerSearch"]) || Waiting["dialog:viewerSearch"] == 0 {
+	if fmt.Sprint(waiting) != "map[layout:waiting:999]" {
 		t.Errorf("waiting %v", waiting)
 	}
 }
@@ -363,6 +365,26 @@ func (thisRef *driver) dialogPass(folder string) []shot {
 		return steps(click("connectionEditor.save"))
 	})
 	shut()
+	// the quick viewer's: its search dialog, forward and backward, and its
+	// go-to prompts, from its ☰ over a text
+	viewerMenu := func(row string) func() error {
+		return func() error {
+			return steps(map[string]any{"activate": "left"}, cursor("hello.txt"), map[string]any{"expectViewer": true, "text": "hello world"},
+				click("quickViewer.menu"), map[string]any{"pick": row})
+		}
+	}
+	_ = steps(map[string]any{"activate": "left"}, cursor("hello.txt"), press("Ctrl+Q"))
+	take("viewerSearch-forward", "viewerSearch", "viewerSearch.forward", viewerMenu("viewer.search"))
+	shut()
+	take("viewerSearch-backward", "viewerSearch", "viewerSearch.backward", viewerMenu("viewer.searchBackward"))
+	shut()
+	take("input-goToLine", "input", "input.goToLine", viewerMenu("viewer.line"))
+	shut()
+	take("input-goToOffset", "input", "input.goToOffset", viewerMenu("viewer.offset"))
+	shut()
+	take("input-goToPercent", "input", "input.goToPercent", viewerMenu("viewer.percent"))
+	shut()
+	_ = steps(press("Escape"))
 	take("quit", "quit", "", func() error { return steps(press("F12")) })
 	shut()
 	return shots

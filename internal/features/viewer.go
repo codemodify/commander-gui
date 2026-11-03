@@ -3,32 +3,68 @@ package features
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/codemodify/commander-gui/internal/app"
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	richtext "goframework.io/desktop-ui-richtext"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 )
 
-// pictureLimit is the most of a picture the viewer reads.
-const pictureLimit = 64 << 20
-
-// viewer is the quick viewer (Ctrl+Q): a file shown in the other pane, over
-// its tabs and list. Text is read with Files.Read (4 MiB of a file on the
-// disk, 1 MiB elsewhere) and shown as text, or, when it is not text,
-// described by Files.Inspect; pictures are read whole and decoded here;
-// Markdown is the daemon's HTML (Files.Markdown) in a rich-text view; PDFs
-// are opened with the desktop's program (Desktop.Launch "open"), the
+// viewer is the quick viewer (Ctrl+Q): a file shown in the other pane,
+// over its tabs and list. A text, or a file that is not text (described by
+// Files.Inspect above its bytes in hex), is shown in desktop-ui-widgets'
+// Viewer, one per pane, of the whole file read a page at a time at
+// offsets through Files.Read (placeReader), as the web's and commander-
+// tui's; an archive's file, which the daemon reads only in order, is read
+// whole first up to model.WholeLimit. The Viewer keeps its settings (wrap,
+// line numbers) and the last search from file to file; a file that is not
+// text shows in hex, a text not. Pictures are read whole and decoded here;
+// Markdown is the daemon's HTML (Files.Markdown) in a rich-text view;
+// PDFs are opened with the desktop's program (Desktop.Launch "open"), the
 // toolkit having no PDF view.
+//
+// The keys are the web's: the Viewer's own that the web's keymap binds
+// (the arrows up and down, the pages, Home, End, the letters and signs it
+// types, the F-keys, Ctrl+F, Ctrl+G, Ctrl+C, Ctrl+A, Shift+F10, Escape)
+// are unbound (viewerKeys), so they reach the panes; what they did is the
+// header's ☰, the web's viewer menu (search, the next and previous match,
+// wrap, hex, line numbers lit when on, go to a line, an offset, a share),
+// with the web's search dialog (viewerSearch) and go-to prompts. The
+// Viewer's find bar and its context menu, which the web has not, never
+// show: the commands that open the bar are unbound and never run, and its
+// menu (OnMenu) is none. A search shows its progress in the Viewer's
+// status line, and the web's Stop, which stops it, in the header while it
+// runs (the Viewer's OnSearching; the header, not the status row:
+// goframework #121).
 type viewer struct {
 	features *features
 	shown    map[string]*viewerPane
+	// answers are the search dialog's last answers, the first it shows,
+	// as the web keeps them
+	answers widgets.ViewerSearch
+}
+
+// viewerKeys are the keys of the Viewer's commands where they are not
+// its own: none for those the web's keymap binds (or that open the find
+// bar or the context menu, the web has neither); those it leaves alone
+// (Left, Right, Ctrl+Home, Ctrl+End, Ctrl+Insert) are kept.
+var viewerKeys = map[string][]string{
+	"viewer.up": nil, "viewer.down": nil, "viewer.pageUp": nil, "viewer.pageDown": nil,
+	"viewer.home": {"ctrl+home"}, "viewer.end": {"ctrl+end"},
+	"viewer.search": nil, "viewer.searchBackward": nil, "viewer.next": nil, "viewer.previous": nil,
+	"viewer.line": nil, "viewer.percent": nil, "viewer.offset": nil,
+	"viewer.wrap": nil, "viewer.hex": nil, "viewer.numbers": nil, "viewer.regexp": nil, "viewer.ignoreCase": nil,
+	"viewer.cancel": nil, "viewer.copy": {"ctrl+insert"}, "viewer.selectAll": nil, "viewer.menu": nil,
 }
 
 // viewerPane is a pane's viewer.
@@ -37,13 +73,26 @@ type viewerPane struct {
 	place api.Place
 	open  bool
 	// load counts the loads: a load's answer that is not the last is
-	// dropped.
-	load  int
-	root  widget.Component
-	title *widgets.Label
-	meta  *widgets.Label
-	body  *widgets.FlexBox
-	host  widget.Component
+	// dropped; cancel stops its reads (the Viewer's pages too)
+	load   int
+	cancel context.CancelFunc
+	root   widget.Component
+	title  *widgets.Label
+	meta   *widgets.Label
+	menu   *widgets.MenuButton // the ☰ (quickViewer.menu), shown with the Viewer
+	stop   *widgets.Button     // Stop (quickViewer.stop), shown while a search runs
+	body   *widgets.FlexBox
+	host   widget.Component
+	// text is the Viewer, made once; shown in textPart under info (what a
+	// file that is not text is: summary, details)
+	text     *widgets.Viewer
+	textPart *widgets.FlexBox
+	info     widget.Component
+	summary  *widgets.Label
+	details  *widgets.TextArea
+	// searched is the last search asked, which the Viewer keeps: the next
+	// and previous match are dimmed without one
+	searched bool
 	// dialog holds the viewer when the panes give no host.
 	dialog *dialog
 }
@@ -108,15 +157,41 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	if found := thisRef.shown[pane]; found != nil {
 		return found
 	}
-	v := &viewerPane{pane: pane}
+	v := &viewerPane{pane: pane, cancel: func() {}}
 	v.title = widgets.NewLabel("")
 	v.title.Bold = true
 	v.meta = dim("")
+	// the web's ☰, the look's menu mark (its UI face has no ☰)
+	v.menu = uiid.Named("quickViewer.menu", widgets.NewFlatMenuButton(style.IconMenu, "The viewer's menu"))
+	v.menu.Build = func() []*widgets.MenuItem { return thisRef.menu(v) }
+	v.menu.SetVisible(false)
+	// Stop, shown while a search runs (the Viewer's OnSearching): the web
+	// has it in the viewer's status row, which takes no widget of the
+	// program's (goframework #121), so it sits in the header between the
+	// size and the ☰, as commander-tui's
+	v.stop = uiid.Named("quickViewer.stop", widgets.NewButton("Stop", func() { v.text.Cancel() }))
+	v.stop.Tip = "Stop the search"
+	v.stop.SetVisible(false)
 	closeButton := uiid.Named("quickViewer.close", iconButton("close", "Close (Ctrl+Q)", func() { thisRef.close(pane) }))
-	header := widgets.NewRow(widgets.NewIconLabel(icon("eye"), ""), v.title, v.meta, closeButton).
+	header := widgets.NewRow(widgets.NewIconLabel(icon("eye"), ""), v.title, v.meta, v.stop, v.menu, closeButton).
 		WithGap(8).WithAlign(layout.AlignCenter)
 	header.AddFlex(v.title, 1)
 	v.body = widgets.NewColumn().WithGap(0)
+	v.text = widgets.NewViewer(bytes.NewReader(nil), 0)
+	for name, keys := range viewerKeys {
+		v.text.Bind(name, keys...)
+	}
+	v.text.OnMenu = func([]*widgets.MenuItem) []*widgets.MenuItem { return nil }
+	v.text.OnSearching = func(searching bool) {
+		v.stop.SetVisible(searching)
+		relayout(v.stop)
+	}
+	v.summary = widgets.NewLabel("")
+	v.summary.Bold = true
+	v.details = widgets.NewMonoTextView("", "")
+	v.info = widgets.NewPad(8, widgets.NewColumn(v.summary, v.details).WithGap(4))
+	v.textPart = widgets.NewColumn(v.info, v.text).WithGap(0)
+	v.textPart.AddFlex(v.text, 1)
 	column := widgets.NewColumn(widgets.NewPad(4, header), widgets.NewSeparator(), v.body).WithGap(0)
 	column.AddFlex(v.body, 1)
 	// where the contract's driver finds the viewer (no contract ID)
@@ -134,7 +209,11 @@ func (thisRef *viewer) close(pane string) {
 	}
 	v.open = false
 	v.load++
+	v.cancel()
+	v.menu.Close()
+	v.menu.SetVisible(false)
 	v.setBody(nil)
+	v.text.SetSource(bytes.NewReader(nil), 0)
 	if v.dialog != nil {
 		v.dialog.close()
 	}
@@ -175,10 +254,16 @@ func (thisRef *viewer) show(pane string, place api.Place) {
 	v.load++
 	load := v.load
 	live := func() bool { return v.open && v.load == load }
+	v.cancel()
+	ctx, cancel := context.WithCancel(f.a.Context())
+	v.cancel = cancel
 	display := model.DisplayOf(f.a.Mirror.State(), place)
 	v.title.SetText(display)
 	v.meta.SetText("loading…")
+	v.menu.Close()
+	v.menu.SetVisible(false)
 	v.setBody(nil)
+	v.text.SetSource(bytes.NewReader(nil), 0)
 	if !v.open {
 		v.open = true
 		var host widget.Component
@@ -220,7 +305,7 @@ func (thisRef *viewer) show(pane string, place api.Place) {
 	case model.MarkdownKind:
 		thisRef.markdown(v, place, live)
 	default:
-		thisRef.text(v, place, live)
+		thisRef.text(ctx, v, place, live)
 	}
 }
 
@@ -243,15 +328,61 @@ func read(ctx context.Context, files api.Files, place api.Place, limit int64) ([
 	return io.ReadAll(io.LimitReader(stream, limit))
 }
 
-func (thisRef *viewer) text(v *viewerPane, place api.Place, live func() bool) {
+// placeReader reads a file at offsets, each ReadAt a Files.Read of that
+// part: what the Viewer reads, a page at a time, a search's chunks from
+// its own goroutine.
+type placeReader struct {
+	ctx   context.Context
+	files api.Files
+	place api.Place
+}
+
+func (thisRef placeReader) ReadAt(data []byte, offset int64) (int, error) {
+	stream, err := thisRef.files.Read(thisRef.ctx, api.ReadRequest{Place: thisRef.place, Offset: offset, Limit: int64(len(data))})
+	if err != nil {
+		return 0, err
+	}
+	defer stream.Close()
+	read, err := io.ReadFull(stream, data)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		err = io.EOF
+	}
+	return read, err
+}
+
+// errUnreadable is a file whose size cannot be told: the web's words.
+var errUnreadable = errors.New("the file cannot be read")
+
+// text shows a text, or bytes in hex under what Files.Inspect says of
+// them, in the pane's Viewer: its size told, the first 8 KiB read off the
+// UI goroutine to tell which, the rest read as the Viewer goes.
+func (thisRef *viewer) text(ctx context.Context, v *viewerPane, place api.Place, live func() bool) {
 	f := thisRef.features
-	var data []byte
-	var whole int64
-	f.a.Go(func(ctx context.Context) error {
-		var err error
-		whole = size(ctx, f.a.API.Files, place)
-		data, err = read(ctx, f.a.API.Files, place, model.ReadLimit(place))
-		return err
+	var source io.ReaderAt
+	var total int64
+	binary := false
+	f.a.Go(func(context.Context) error {
+		entry, err := f.a.API.Files.Stat(ctx, place)
+		if err != nil {
+			return errUnreadable
+		}
+		total = entry.Size
+		source = placeReader{ctx: ctx, files: f.a.API.Files, place: place}
+		if place.Archive != "" && total <= model.WholeLimit {
+			// an archive's file is read only in order: once, whole
+			data, err := read(ctx, f.a.API.Files, place, max(total, 1))
+			if err != nil {
+				return err
+			}
+			source, total = bytes.NewReader(data), int64(len(data))
+		}
+		head := make([]byte, min(total, model.HeadLimit))
+		n, err := source.ReadAt(head, 0)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		binary = model.LooksBinary(head[:n])
+		return nil
 	}, func(err error) {
 		if !live() {
 			return
@@ -261,30 +392,28 @@ func (thisRef *viewer) text(v *viewerPane, place api.Place, live func() bool) {
 			v.note("Read: " + err.Error())
 			return
 		}
-		if whole < 0 {
-			whole = int64(len(data))
+		v.meta.SetText(model.Size(total))
+		v.info.SetVisible(binary)
+		v.text.SetSource(source, total)
+		v.text.SetHex(binary)
+		v.text.SetLabel(model.Base(place))
+		v.setBody(v.textPart)
+		v.menu.SetVisible(true)
+		relayout(v.menu)
+		if binary {
+			thisRef.describe(ctx, v, place, live)
 		}
-		if model.LooksBinary(data) {
-			thisRef.describe(v, place, whole, live)
-			return
-		}
-		view := widgets.NewMonoTextView(model.DecodeText(data), "")
-		view.Wrap = false
-		v.setBody(view)
-		v.meta.SetText(model.TextMeta(int64(len(data)), whole))
 	})
 }
 
-// describe shows a file that is not text: what file(1) would say of it.
-func (thisRef *viewer) describe(v *viewerPane, place api.Place, whole int64, live func() bool) {
+// describe says what file(1) would say of a file that is not text, above
+// its bytes.
+func (thisRef *viewer) describe(ctx context.Context, v *viewerPane, place api.Place, live func() bool) {
 	f := thisRef.features
-	v.meta.SetText(model.Size(whole))
-	summary := widgets.NewLabel("inspecting…")
-	summary.Bold = true
-	details := widgets.NewMonoTextView("", "")
-	v.setBody(widgets.NewPad(12, widgets.NewColumn(summary, details).WithGap(8)))
+	v.summary.SetText("inspecting…")
+	v.details.SetText("")
 	var inspection api.Inspection
-	f.a.Go(func(ctx context.Context) error {
+	f.a.Go(func(context.Context) error {
 		var err error
 		inspection, err = f.a.API.Files.Inspect(ctx, place)
 		return err
@@ -292,23 +421,109 @@ func (thisRef *viewer) describe(v *viewerPane, place api.Place, whole int64, liv
 		if !live() {
 			return
 		}
-		summary.SetText("binary file")
+		v.summary.SetText("binary file")
 		if err != nil {
-			details.SetText("Inspect: " + err.Error())
+			v.details.SetText("Inspect: " + err.Error())
 			return
 		}
 		if inspection.Summary != "" {
-			summary.SetText(inspection.Summary)
+			v.summary.SetText(inspection.Summary)
 		}
-		text := ""
-		for index, line := range inspection.Details {
-			if index > 0 {
-				text += "\n"
-			}
-			text += line
-		}
-		details.SetText(text)
+		v.details.SetText(strings.Join(inspection.Details, "\n"))
+		relayout(v.info)
 	})
+}
+
+// menu is the ☰'s rows, the web's viewer menu (uitable.ts's viewer):
+// what the Viewer's keys did, by the mouse; the toggles checked while on.
+func (thisRef *viewer) menu(v *viewerPane) []*widgets.MenuItem {
+	shown := v.text
+	f := thisRef.features
+	goTo := func(title, text string, do func(answer string) bool) func() {
+		return func() {
+			f.input(title, text, "", func(answer string) {
+				if v.open && !do(answer) {
+					f.failed(title, fmt.Errorf("not understood: %s", answer))
+				}
+			})
+		}
+	}
+	items := []*widgets.MenuItem{
+		uiid.Item("viewer.search", widgets.Item("search…", func() { thisRef.find(v, false) })),
+		uiid.Item("viewer.searchBackward", widgets.Item("search backward…", func() { thisRef.find(v, true) })),
+		uiid.Item("viewer.next", widgets.Item("next match", shown.SearchNext)),
+		uiid.Item("viewer.previous", widgets.Item("previous match", shown.SearchPrevious)),
+		widgets.Sep(),
+		uiid.Item("viewer.wrap", widgets.CheckItem("wrap", shown.Wrap(), func() { shown.SetWrap(!shown.Wrap()) })),
+		uiid.Item("viewer.hex", widgets.CheckItem("hex", shown.Hex(), func() { shown.SetHex(!shown.Hex()) })),
+		uiid.Item("viewer.numbers", widgets.CheckItem("line numbers", shown.LineNumbers(), func() { shown.SetLineNumbers(!shown.LineNumbers()) })),
+		widgets.Sep(),
+		uiid.Item("viewer.line", widgets.Item("go to line…", goTo("Go to line", "Line, the first is 1", func(answer string) bool {
+			line, ok := model.ParseLine(answer)
+			if ok = ok && line >= 1; ok {
+				shown.GoToLine(line)
+			}
+			return ok
+		}))),
+		uiid.Item("viewer.offset", widgets.Item("go to offset…", goTo("Go to offset", "Offset in bytes: 4096, 0x1000", func(answer string) bool {
+			offset, ok := model.ParseOffset(answer)
+			if ok {
+				shown.GoToOffset(offset)
+			}
+			return ok
+		}))),
+		uiid.Item("viewer.percent", widgets.Item("go to percent…", goTo("Go to percent", "Share of the file: 50", func(answer string) bool {
+			percent, ok := model.ParsePercent(answer)
+			if ok {
+				shown.GoToPercent(percent)
+			}
+			return ok
+		}))),
+	}
+	// the next and previous match: dimmed until a search was asked
+	for _, row := range items {
+		if id := uiid.Of(row); id == "viewer.next" || id == "viewer.previous" {
+			row.Disabled = !v.searched
+		}
+	}
+	return items
+}
+
+// find asks what to search the Viewer for, in the web's search dialog
+// (viewerSearch): Find, a regular expression or not, ignoring case or
+// not, the last answers first; Cancel, OK. An empty Find searches
+// nothing.
+func (thisRef *viewer) find(v *viewerPane, backward bool) {
+	f := thisRef.features
+	title := "Search"
+	if backward {
+		title = "Search backward"
+	}
+	field := uiid.Named("viewerSearch.text", widgets.NewTextField(thisRef.answers.Text, "", nil))
+	regexp := uiid.Named("viewerSearch.regexp", widgets.NewCheckbox("regular expression", thisRef.answers.Regexp, nil))
+	ignoreCase := uiid.Named("viewerSearch.ignoreCase", widgets.NewCheckbox("ignore case", thisRef.answers.IgnoreCase, nil))
+	form := widgets.NewForm()
+	form.AddRow("Find", field)
+	d := f.newDialog(uiid.ID("viewerSearch"), title, true, 360, form, regexp, ignoreCase)
+	ok := func() {
+		answer := widgets.ViewerSearch{Text: field.Text, Regexp: regexp.Checked, IgnoreCase: ignoreCase.Checked}
+		d.close()
+		if answer.Text == "" || !v.open {
+			return
+		}
+		thisRef.answers = answer
+		answer.Backward = backward
+		if err := v.text.Search(answer); err != nil {
+			f.failed("search", err)
+			return
+		}
+		v.searched = true
+	}
+	field.OnSubmit = func(string) { ok() }
+	d.foot(nil, uiid.Named("viewerSearch.cancel", card.Button("", "Cancel", false, d.close)), uiid.Named("viewerSearch.ok", card.Button("", "OK", true, ok)))
+	field.SelectAll()
+	d.overlay.InitialFocus = field
+	d.show()
 }
 
 func (thisRef *viewer) picture(v *viewerPane, place api.Place, live func() bool) {
@@ -316,7 +531,7 @@ func (thisRef *viewer) picture(v *viewerPane, place api.Place, live func() bool)
 	var data []byte
 	f.a.Go(func(ctx context.Context) error {
 		var err error
-		data, err = read(ctx, f.a.API.Files, place, pictureLimit)
+		data, err = read(ctx, f.a.API.Files, place, model.ImageLimit)
 		return err
 	}, func(err error) {
 		if !live() {

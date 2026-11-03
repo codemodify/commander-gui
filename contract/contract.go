@@ -60,16 +60,7 @@ var NotApplicable = map[string]string{
 // the contract's runner (commander-wui/contract/run.ts) fails on an item
 // missing that is not here, and TestCoverage on one here that the desktop
 // has or the contract no longer holds to it.
-var Waiting = map[string]int{
-	// the quick viewer's ☰ (search, go to, wrap, hex, line numbers), its
-	// search dialog and Stop: the desktop waits for goframework's viewer
-	"button:quickViewer.menu": 112, "button:quickViewer.stop": 112, "menu:viewer": 112,
-	"item:viewer.search": 112, "item:viewer.searchBackward": 112, "item:viewer.next": 112, "item:viewer.previous": 112,
-	"item:viewer.wrap": 112, "item:viewer.hex": 112, "item:viewer.numbers": 112,
-	"item:viewer.line": 112, "item:viewer.offset": 112, "item:viewer.percent": 112,
-	"dialog:viewerSearch": 112, "field:viewerSearch.text": 112, "field:viewerSearch.regexp": 112, "field:viewerSearch.ignoreCase": 112,
-	"button:viewerSearch.ok": 112, "button:viewerSearch.cancel": 112, "button:viewerSearch.x": 112,
-}
+var Waiting = map[string]int{}
 
 // Extras are the desktop's own parts, which the contract (the web) has
 // not: the IDs its code names that the contract does not hold to the

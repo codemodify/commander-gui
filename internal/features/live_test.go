@@ -3,6 +3,7 @@ package features
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,9 +18,11 @@ import (
 	client "goframework.io/app-plugin/client"
 	ui "goframework.io/desktop-ui"
 	widgets "goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/a11y"
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
+	paint2d "goframework.io/graphics-paint2d"
 
 	// ws:// addresses (goframework v0.0.5: each network its own import)
 	_ "goframework.io/app-spec/protocol/transport/websocket"
@@ -353,41 +356,154 @@ func TestLiveViewer(t *testing.T) {
 	}
 	place := func(path string) api.Place { return api.Place{Path: filepath.ToSlash(filepath.Join(l.home, path))} }
 	v := l.features.viewer
-	open := func(path, want string) *viewerPane {
-		l.a.Hooks.OpenViewer(api.RightPane, place(path))
+	open := func(at api.Place, want string) *viewerPane {
+		l.a.Hooks.OpenViewer(api.RightPane, at)
 		shown := v.shown[api.LeftPane]
-		l.until(path+" shown", 10*time.Second, func() bool { return shown.meta.Text != "loading…" })
+		l.until(at.Path+" shown", 10*time.Second, func() bool { return shown.meta.Text != "loading…" })
 		if !strings.Contains(shown.meta.Text, want) {
-			t.Errorf("%s: meta %q, want %q", path, shown.meta.Text, want)
+			t.Errorf("%s: meta %q, want %q", at.Path, shown.meta.Text, want)
 		}
 		l.pump(150 * time.Millisecond)
-		l.shot("viewer-" + strings.ReplaceAll(filepath.Base(path), ".", "-"))
+		l.shot("viewer-" + strings.ReplaceAll(filepath.Base(at.Path), ".", "-"))
 		return shown
 	}
-	open("docs/readme.md", "B")
+	rows := func(shown *viewerPane) string {
+		var node a11y.Node
+		shown.text.Describe(&node)
+		return node.Value
+	}
+	open(place("docs/readme.md"), "B")
 	if !l.viewer[api.LeftPane].Visible() {
 		t.Error("the viewer's host is hidden")
 	}
-	open("photos/pixel.png", "1×1")
-	open("docs/notes/todo.txt", "23 B")
-	if _, err := os.Stat(filepath.Join(l.home, "code/big.txt")); err == nil {
-		began := time.Now()
-		open("code/big.txt", "MB")
-		t.Logf("a 4 MiB text shown in %v", time.Since(began))
-		began = time.Now()
-		for range 20 {
-			l.ui.PumpOnce()
-		}
-		t.Logf("20 frames after: %v", time.Since(began))
+	if shown := v.shown[api.LeftPane]; shown.menu.Visible() {
+		t.Error("the ☰ shows over Markdown")
 	}
-	shown := open("photos/random.bin", "KB")
-	l.pump(500 * time.Millisecond)
+	open(place("photos/pixel.png"), "1×1")
+	shown := open(place("docs/notes/todo.txt"), "23 B")
+	if got := rows(shown); !strings.Contains(got, "second line") || shown.text.Hex() || !shown.menu.Visible() {
+		t.Errorf("a text: rows %q, hex %v, ☰ shown %v", got, shown.text.Hex(), shown.menu.Visible())
+	}
+	// the secondary button over the text opens no menu: the Viewer's
+	// context menu is not the web's
+	box := widget.DeviceBounds(shown.text)
+	at := paint2d.Pt((box.Min.X+box.Max.X)/2, (box.Min.Y+box.Max.Y)/2)
+	l.window.Inject(platform.Event{Kind: platform.EventMouseMove, Pos: at})
+	l.window.Inject(platform.Event{Kind: platform.EventMouseDown, Pos: at, Button: platform.ButtonRight})
+	l.window.Inject(platform.Event{Kind: platform.EventMouseUp, Pos: at, Button: platform.ButtonRight})
+	l.pump(100 * time.Millisecond)
+	if l.window.Popup() != nil {
+		t.Error("a right click on the viewer's text opened a menu")
+	}
+	// the settings stay from file to file: line numbers, cut lines
+	shown.text.SetLineNumbers(true)
+	shown.text.SetWrap(false)
+	// a file of 60 000 lines, read a page at a time
+	big := filepath.Join(l.home, fmt.Sprintf("viewer-big-%d.txt", time.Now().UnixNano()))
+	var text strings.Builder
+	for line := 1; line <= 60000; line++ {
+		fmt.Fprintf(&text, "line %d: the quick brown fox jumps over the lazy dog, and back again\n", line)
+	}
+	if err := os.WriteFile(big, []byte(text.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Remove(big) })
+	began := time.Now()
+	shown = open(place(filepath.Base(big)), "MB")
+	t.Logf("a %s text shown in %v", shown.meta.Text, time.Since(began))
+	if !shown.text.LineNumbers() || shown.text.Wrap() {
+		t.Errorf("the settings went: line numbers %v, wrap %v", shown.text.LineNumbers(), shown.text.Wrap())
+	}
+	// a search past the 4 MiB once read whole, in the background
+	if err := shown.text.Search(widgets.ViewerSearch{Text: "LINE 59000:", IgnoreCase: true}); err != nil {
+		t.Fatal(err)
+	}
+	// Stop shows while it runs (the Viewer's OnSearching), and goes
+	if !shown.text.Searching() || !shown.stop.Visible() {
+		t.Errorf("a search began: searching %v, Stop shown %v", shown.text.Searching(), shown.stop.Visible())
+	}
+	l.until("the match", 15*time.Second, func() bool { return !shown.text.Searching() })
+	if shown.stop.Visible() {
+		t.Error("Stop stayed after the search")
+	}
+	if start, _, ok := shown.text.Match(); !ok || start < 4<<20 {
+		t.Errorf("the match at %d (%v), %q", start, ok, shown.text.Message())
+	}
+	// the match's line, and the view's first: where the Viewer puts it
+	matched := func() int {
+		start, _, _ := shown.text.Match()
+		return strings.Count(text.String()[:start], "\n") + 1
+	}
+	first, _ := shown.text.Line()
+	t.Logf("a match on line %d shows with line %d at the top", matched(), first)
+	// back for a regular expression, then the next (the same way) and the
+	// previous (the other way): the web's next and previous match
+	searched := func(what string, want int, search func()) {
+		t.Helper()
+		search()
+		l.until(what, 15*time.Second, func() bool { return !shown.text.Searching() })
+		if got := matched(); got != want {
+			t.Errorf("%s: the match on line %d, not %d (%q)", what, got, want, shown.text.Message())
+		}
+	}
+	searched("back for ^line 3000\\d:", 30009, func() {
+		if err := shown.text.Search(widgets.ViewerSearch{Text: `^line 3000\d:`, Regexp: true, Backward: true}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	searched("the next match", 30008, shown.text.SearchNext)
+	searched("the previous match", 30009, shown.text.SearchPrevious)
+	// Stop stops a search that runs: the same text read slowly, so the
+	// search still runs when Stop is clicked
+	shown.text.SetSource(slowReader{strings.NewReader(text.String())}, int64(text.Len()))
+	if err := shown.text.Search(widgets.ViewerSearch{Text: "no such words"}); err != nil {
+		t.Fatal(err)
+	}
+	l.pump(100 * time.Millisecond)
+	if !shown.text.Searching() || !shown.stop.Visible() {
+		t.Fatalf("a slow search: searching %v, Stop shown %v", shown.text.Searching(), shown.stop.Visible())
+	}
+	l.shot("viewer-searching")
+	l.window.ClickComponent(shown.stop)
+	l.pump(100 * time.Millisecond)
+	if shown.text.Searching() || shown.stop.Visible() || shown.text.Message() != "Search stopped" {
+		t.Errorf("after Stop: searching %v, Stop shown %v, %q", shown.text.Searching(), shown.stop.Visible(), shown.text.Message())
+	}
+	shown.text.SetSource(strings.NewReader(text.String()), int64(text.Len()))
+	shown.text.GoToLine(50000)
+	l.until("line 50 000", 10*time.Second, func() bool { line, exact := shown.text.Line(); return exact && line == 50000 })
+	if got := rows(shown); !strings.Contains(got, "line 50000: the quick") {
+		t.Errorf("line 50 000: rows %q", got)
+	}
+	l.shot("viewer-big-50000")
+	// an archive's file, read whole first
+	open(api.Place{Archive: filepath.ToSlash(filepath.Join(l.home, "archive.zip")), Path: "b.txt"}, "B")
+	if got := rows(shown); !strings.Contains(got, "inside b") {
+		t.Errorf("an archive's file: rows %q", got)
+	}
+	// bytes in hex under what they are; a text after them not
+	shown = open(place("photos/random.bin"), "KB")
+	l.until("the inspection", 10*time.Second, func() bool { return shown.summary.Text != "inspecting…" })
+	if !shown.text.Hex() || !shown.info.Visible() || shown.summary.Text == "" {
+		t.Errorf("bytes: hex %v, described %v %q", shown.text.Hex(), shown.info.Visible(), shown.summary.Text)
+	}
 	l.shot("viewer-random-bin")
+	if shown = open(place("docs/notes/todo.txt"), "23 B"); shown.text.Hex() || shown.info.Visible() {
+		t.Errorf("a text after bytes: hex %v, described %v", shown.text.Hex(), shown.info.Visible())
+	}
 	// the same file again closes it
-	l.a.Hooks.OpenViewer(api.RightPane, place("photos/random.bin"))
+	l.a.Hooks.OpenViewer(api.RightPane, place("docs/notes/todo.txt"))
 	if l.viewer[api.LeftPane].Visible() || shown.open {
 		t.Error("the viewer stayed open")
 	}
+}
+
+// slowReader reads as a slow connection would: 200 ms a read.
+type slowReader struct{ io.ReaderAt }
+
+func (thisRef slowReader) ReadAt(data []byte, offset int64) (int, error) {
+	time.Sleep(200 * time.Millisecond)
+	return thisRef.ReaderAt.ReadAt(data, offset)
 }
 
 func TestLiveConflict(t *testing.T) {

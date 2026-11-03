@@ -3,10 +3,9 @@ package model
 import (
 	"bytes"
 	"path"
+	"strconv"
 	"strings"
-	"unicode/utf8"
-
-	api "github.com/codemodify/commander/commanderapi"
+	"unicode"
 )
 
 // What the quick viewer does with a file: how it shows it, how much of it
@@ -40,64 +39,72 @@ func KindOf(name string) ViewerKind {
 	return TextKind
 }
 
-// The bytes read of a text: 4 MiB on the daemon's disk, 1 MiB elsewhere (a
-// connection, an archive).
+// The quick viewer's limits: a picture is read whole up to ImageLimit; an
+// archive's file, which the daemon reads only in order, is read once,
+// whole, up to WholeLimit (larger ones a page at a time, each from its
+// start), as the web's; the first HeadLimit bytes tell a text from bytes.
 const (
-	DiskLimit   = 4 << 20
-	RemoteLimit = 1 << 20
+	ImageLimit = 64 << 20
+	WholeLimit = 64 << 20
+	HeadLimit  = 8192
 )
-
-// ReadLimit is how much of a file the viewer reads.
-func ReadLimit(place api.Place) int64 {
-	if OnDisk(place) {
-		return DiskLimit
-	}
-	return RemoteLimit
-}
 
 // LooksBinary tells whether bytes are not text: a NUL in the first 8 KiB.
 func LooksBinary(data []byte) bool {
-	return bytes.IndexByte(data[:min(len(data), 8192)], 0) >= 0
+	return bytes.IndexByte(data[:min(len(data), HeadLimit)], 0) >= 0
 }
 
-// DecodeText reads bytes as UTF-8, without a byte-order mark; what is not
-// UTF-8 becomes U+FFFD; tabs become spaces to the next multiple of 8 (the
-// text view has no tab stops).
-func DecodeText(data []byte) string {
-	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
-	var text strings.Builder
-	text.Grow(len(data))
-	column := 0
-	for len(data) > 0 {
-		r, size := utf8.DecodeRune(data)
-		data = data[size:]
-		switch r {
-		case '\t':
-			spaces := 8 - column%8
-			text.WriteString(strings.Repeat(" ", spaces))
-			column += spaces
-		case '\r':
-			if len(data) > 0 && data[0] == '\n' {
-				continue
-			}
-			text.WriteByte('\n')
-			column = 0
-		case '\n':
-			text.WriteByte('\n')
-			column = 0
-		default:
-			text.WriteRune(r)
-			column++
+// ParseLine reads a line number, as the web's viewer does ("25000",
+// "25,000", "25_000"); false for none.
+func ParseLine(text string) (int64, bool) {
+	clean := strings.Map(func(r rune) rune {
+		if r == ',' || r == '_' || unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, text)
+	if !allIn(clean, "0123456789") {
+		return 0, false
+	}
+	line, err := strconv.ParseInt(clean, 10, 64)
+	return line, err == nil
+}
+
+// ParseOffset reads an offset in bytes, as the web's viewer does: decimal,
+// 0x hex, 0o octal, 0b binary, "_" between digits; false for none.
+func ParseOffset(text string) (int64, bool) {
+	clean := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(text), "_", ""))
+	base, digits := 10, "0123456789"
+	for prefix, kind := range map[string]struct {
+		base   int
+		digits string
+	}{"0x": {16, "0123456789abcdef"}, "0o": {8, "01234567"}, "0b": {2, "01"}} {
+		if rest, ok := strings.CutPrefix(clean, prefix); ok {
+			clean, base, digits = rest, kind.base, kind.digits
+			break
 		}
 	}
-	return text.String()
+	if !allIn(clean, digits) {
+		return 0, false
+	}
+	offset, err := strconv.ParseInt(clean, base, 64)
+	return offset, err == nil
 }
 
-// TextMeta is the viewer's line under its title for a text: its size, or
-// "1.0 MB of 9.0 MB — truncated".
-func TextMeta(read, whole int64) string {
-	if whole > read {
-		return Size(read) + " of " + Size(whole) + " — truncated"
+// ParsePercent reads a share of the file, as the web's viewer does ("50",
+// "50%", "12.5", ".5"); false for none or one outside 0 to 100.
+func ParsePercent(text string) (float64, bool) {
+	clean := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "%"))
+	whole, fraction, dotted := strings.Cut(clean, ".")
+	if !(allIn(whole, "0123456789") || whole == "" && dotted) || dotted && !allIn(fraction, "0123456789") {
+		return 0, false
 	}
-	return Size(whole)
+	percent, err := strconv.ParseFloat(clean, 64)
+	return percent, err == nil && percent >= 0 && percent <= 100
+}
+
+// allIn tells whether text is digits alone: none empty, each among
+// digits.
+func allIn(text, digits string) bool {
+	return text != "" && strings.Trim(text, digits) == ""
 }

@@ -102,6 +102,49 @@ func TestLiveKeymap(t *testing.T) {
 	l.key(platform.KeyEscape, 0, 0)
 	l.until("no viewer (Esc)", func() bool { return !viewer.Visible() })
 
+	// with the keyboard in the viewer's text the keys are the panes' still
+	// (the Viewer's own the web's keymap binds are unbound): Down moves the
+	// cursor, the viewer following it; w and x do not wrap or show hex
+	// (the type-to-search's); Escape closes the viewer
+	l.key(platform.KeyF3, 0, 0)
+	var text *widgets.Viewer
+	l.until("the viewer's text", func() bool {
+		widget.Walk(viewer, func(c widget.Component) {
+			if found, ok := c.(*widgets.Viewer); ok {
+				text = found
+			}
+		})
+		return text != nil && text.Size() > 0
+	})
+	l.window.FocusOn(text)
+	if l.window.Focus() != widget.Component(text) {
+		t.Fatalf("the keyboard is on %T, not the viewer's text", l.window.Focus())
+	}
+	before := l.cursor(left)
+	l.key(platform.KeyDown, 0, 0)
+	if l.cursor(left) == before {
+		t.Errorf("Down in the viewer left the cursor on %q", before)
+	}
+	l.until("the viewer following", func() bool { return text.Label() == l.cursor(left) })
+	l.window.FocusOn(text)
+	wrap := text.Wrap()
+	for _, typed := range []struct {
+		key platform.Key
+		r   rune
+	}{{platform.KeyW, 'w'}, {platform.KeyX, 'x'}} {
+		l.key(typed.key, typed.r, 0)
+		l.text(string(typed.r))
+	}
+	if text.Wrap() != wrap || text.Hex() {
+		t.Errorf("w and x in the viewer were its own: wrap %v (was %v), hex %v", text.Wrap(), wrap, text.Hex())
+	}
+	if _, ok := l.window.Focus().(*widgets.TextField); ok {
+		t.Error("a key in the viewer opened its find bar")
+	}
+	l.shot("keys-viewer-focused")
+	l.key(platform.KeyEscape, 0, 0)
+	l.until("no viewer (Esc from its text)", func() bool { return !viewer.Visible() })
+
 	// F7 makes a folder, F2 renames it, F8 deletes it
 	name := fmt.Sprintf("keys-%d", time.Now().UnixNano()%100000)
 	l.key(platform.KeyF7, 0, 0)

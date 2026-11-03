@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"regexp"
 	"slices"
@@ -266,14 +267,46 @@ func TestViewer(t *testing.T) {
 	equal(t, KindOf("readme.md"), MarkdownKind)
 	equal(t, KindOf("Makefile"), TextKind)
 	equal(t, KindOf("a.md.txt"), TextKind)
-	equal(t, ReadLimit(api.Place{Path: "/a"}), 4<<20)
-	equal(t, ReadLimit(api.Place{Connection: "c", Path: "a"}), 1<<20)
-	equal(t, ReadLimit(api.Place{Archive: "/a.zip", Path: "a"}), 1<<20)
 	equal(t, LooksBinary([]byte("hello")), false)
 	equal(t, LooksBinary([]byte{104, 0, 105}), true)
-	equal(t, DecodeText([]byte("\xef\xbb\xbfa\tb\r\nc")), "a       b\nc")
-	equal(t, TextMeta(1<<20, 9<<20), "1.0 MB of 9.0 MB — truncated")
-	equal(t, TextMeta(10, 10), "10 B")
+}
+
+// TestViewerAnswers: the go-to prompts' answers read as the web's viewer
+// reads them (viewerfile.ts's parseLine, parseOffset, parsePercent).
+func TestViewerAnswers(t *testing.T) {
+	line := func(text string) string {
+		value, ok := ParseLine(text)
+		return fmt.Sprint(value, ok)
+	}
+	equal(t, line("25000"), "25000 true")
+	equal(t, line(" 25,000 "), "25000 true")
+	equal(t, line("2_5 000"), "25000 true")
+	equal(t, line("-3"), "0 false")
+	equal(t, line("1e3"), "0 false")
+	equal(t, line(""), "0 false")
+	offset := func(text string) string {
+		value, ok := ParseOffset(text)
+		return fmt.Sprint(value, ok)
+	}
+	equal(t, offset("0x0"), "0 true")
+	equal(t, offset("0X1000"), "4096 true")
+	equal(t, offset("4_096"), "4096 true")
+	equal(t, offset("0o17"), "15 true")
+	equal(t, offset("0b101"), "5 true")
+	equal(t, offset("0x"), "0 false")
+	equal(t, offset("12k"), "0 false")
+	percent := func(text string) string {
+		value, ok := ParsePercent(text)
+		return fmt.Sprint(value, ok)
+	}
+	equal(t, percent("100"), "100 true")
+	equal(t, percent("50%"), "50 true")
+	equal(t, percent(" 12.5 % "), "12.5 true")
+	equal(t, percent(".5"), "0.5 true")
+	equal(t, percent("5."), "0 false")
+	equal(t, percent("101"), "101 false")
+	equal(t, percent("-1"), "0 false")
+	equal(t, percent(""), "0 false")
 }
 
 func TestPlaces(t *testing.T) {
@@ -312,7 +345,6 @@ func TestNestedPlaces(t *testing.T) {
 	equal(t, inner.Equal(api.Place{Archive: "in/b.zip"}), false)
 	equal(t, Base(inner), "b.zip")
 	equal(t, OnDisk(inner), false)
-	equal(t, ReadLimit(Child(inner, "a.txt")), 1<<20)
 	state := &api.Snapshot{Connections: []api.Connection{{ID: "c", Location: "sftp://web1/"}}}
 	equal(t, DisplayOf(state, Child(inner, "docs/a.txt")), "/tmp/a.zip!/in/b.zip!/docs/a.txt")
 	equal(t, DisplayOf(state, api.Place{Archive: "/tmp/a.zip"}), "/tmp/a.zip!/")
