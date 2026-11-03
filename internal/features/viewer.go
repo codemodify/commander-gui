@@ -43,9 +43,8 @@ import (
 // Viewer's find bar and its context menu, which the web has not, never
 // show: the commands that open the bar are unbound and never run, and its
 // menu (OnMenu) is none. A search shows its progress in the Viewer's
-// status line, and the web's Stop, which stops it, in the header while it
-// runs (the Viewer's OnSearching; the header, not the status row:
-// goframework #121).
+// status line, and the web's Stop, which stops it, there too while it runs
+// (the Viewer's SetStatusItems and OnSearching).
 type viewer struct {
 	features *features
 	shown    map[string]*viewerPane
@@ -165,15 +164,15 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	v.menu = uiid.Named("quickViewer.menu", widgets.NewFlatMenuButton(style.IconMenu, "The viewer's menu"))
 	v.menu.Build = func() []*widgets.MenuItem { return thisRef.menu(v) }
 	v.menu.SetVisible(false)
-	// Stop, shown while a search runs (the Viewer's OnSearching): the web
-	// has it in the viewer's status row, which takes no widget of the
-	// program's (goframework #121), so it sits in the header between the
-	// size and the ☰, as commander-tui's
+	// Stop, in the Viewer's status line as the web's in its status row,
+	// shown while a search runs (the Viewer's OnSearching); a click leaves
+	// the keyboard in the viewer
 	v.stop = uiid.Named("quickViewer.stop", widgets.NewButton("Stop", func() { v.text.Cancel() }))
 	v.stop.Tip = "Stop the search"
+	v.stop.SetFocusOnClick(false)
 	v.stop.SetVisible(false)
 	closeButton := uiid.Named("quickViewer.close", iconButton("close", "Close (Ctrl+Q)", func() { thisRef.close(pane) }))
-	header := widgets.NewRow(widgets.NewIconLabel(icon("eye"), ""), v.title, v.meta, v.stop, v.menu, closeButton).
+	header := widgets.NewRow(widgets.NewIconLabel(icon("eye"), ""), v.title, v.meta, v.menu, closeButton).
 		WithGap(8).WithAlign(layout.AlignCenter)
 	header.AddFlex(v.title, 1)
 	v.body = widgets.NewColumn().WithGap(0)
@@ -182,6 +181,7 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 		v.text.Bind(name, keys...)
 	}
 	v.text.OnMenu = func([]*widgets.MenuItem) []*widgets.MenuItem { return nil }
+	v.text.SetStatusItems(v.stop)
 	v.text.OnSearching = func(searching bool) {
 		v.stop.SetVisible(searching)
 		relayout(v.stop)

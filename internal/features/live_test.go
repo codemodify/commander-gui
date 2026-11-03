@@ -464,8 +464,18 @@ func TestLiveViewer(t *testing.T) {
 		t.Fatalf("a slow search: searching %v, Stop shown %v", shown.text.Searching(), shown.stop.Visible())
 	}
 	l.shot("viewer-searching")
+	// Stop in the Viewer's status line, as the web's in its status row:
+	// in the viewer, at its bottom; not in the header
+	stopBox, textBox := widget.DeviceBounds(shown.stop), widget.DeviceBounds(shown.text)
+	if items := shown.text.StatusItems(); len(items) != 1 || items[0] != shown.stop || textBox.Intersect(stopBox) != stopBox || stopBox.Max.Y < textBox.Max.Y-stopBox.Dy()*2 {
+		t.Errorf("Stop at %v, not in the Viewer's status line (the Viewer at %v)", stopBox, textBox)
+	}
+	focused := widget.FocusOwner(shown.text)
 	l.window.ClickComponent(shown.stop)
 	l.pump(100 * time.Millisecond)
+	if now := widget.FocusOwner(shown.text); now == shown.stop || now != focused {
+		t.Errorf("a click on Stop moved the keyboard from %T to %T", focused, now)
+	}
 	if shown.text.Searching() || shown.stop.Visible() || shown.text.Message() != "Search stopped" {
 		t.Errorf("after Stop: searching %v, Stop shown %v, %q", shown.text.Searching(), shown.stop.Visible(), shown.text.Message())
 	}
