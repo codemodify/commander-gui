@@ -273,10 +273,12 @@ func (thisRef *settings) make() {
 		widgets.NewPanel(`Copy-filter file types (comma-separated; extensions for file groups, folder names for "Coding folders" — no leading dot)`, types, thisRef.custom, widgets.NewRow(addGroup, widgets.NewStretch())),
 		widgets.NewPanel("Plugins", thisRef.sources),
 	}
-	// the web's button bar: "powered by Web 9.0" at the left, Close (the
-	// default) at the right
+	// the web's button bar: "powered by Web 9.0" at the left, Close (drawn
+	// as the default) at the right; not the default (goframework #124):
+	// the web's settings are no form, Return in a field closes nothing
 	poweredBy := uiid.Named("settings.web90", f.linkTo("Web 9.0", model.PoweredBy))
 	closeButton := uiid.Named("settings.close", card.Button("", "Close", true, func() { thisRef.dialog.close() }))
+	closeButton.SetDefault(false)
 	thisRef.dialog = f.newDialog(uiid.ID("settings"), "Settings", true, 640, page...)
 	thisRef.dialog.overlay.InitialFocus = thisRef.theme
 	thisRef.dialog.card.SetMaxWidth(880)

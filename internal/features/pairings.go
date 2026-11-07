@@ -76,8 +76,11 @@ func (thisRef *pairings) save(pairing api.Pairing, done func(bool)) {
 func (thisRef *pairings) show() {
 	if thisRef.manager == nil {
 		thisRef.cards = uiid.Named("syncJobs.jobs", widgets.NewColumn().WithGap(8))
-		// the web's button bar: New… alone, the default, at the right
+		// the web's button bar: New… alone, drawn as the default, at the
+		// right; not the default (goframework #124): the web's list is no
+		// form, Return on a job's switch presses nothing
 		add := uiid.Named("syncJobs.new", card.Button("", "New…", true, thisRef.newFromPanes))
+		add.SetDefault(false)
 		add.Icon = icon("sync")
 		add.Tip = "Sync the active pane's folder into the other pane's"
 		// as tall and as wide as its cards (the card scrolls them past the

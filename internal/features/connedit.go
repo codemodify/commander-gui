@@ -116,11 +116,14 @@ func newConnectionEditor(c *connections) *connectionEditor {
 	split.AddFlex(right, 1)
 	// the web's: the source's plugin, what went wrong, the entries (and
 	// + Add new) beside the one's form (and Delete entry); Cancel, then
-	// Save (the default) at the right
+	// Save (drawn as the default) at the right; not the default
+	// (goframework #124): the web's fields are no form, Return in one
+	// saves nothing
 	e.plugin = dim("")
 	e.problem = label("")
 	e.problem.Tone = widgets.ToneDanger
 	save := uiid.Named("connectionEditor.save", card.Button("", "Save", true, e.save))
+	save.SetDefault(false)
 	cancel := uiid.Named("connectionEditor.cancel", card.Button("", "Cancel", false, func() { e.dialog.close() }))
 	e.dialog = c.features.newDialog(uiid.ID("connectionEditor"), "Connections", true, 680, e.plugin, e.problem, widgets.NewHeightBox(360, split))
 	e.dialog.card.SetMaxWidth(860)

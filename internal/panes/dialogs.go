@@ -106,9 +106,11 @@ func (thisRef *panesUI) confirmOp(kind api.JobKind, what, destination string, do
 		c.Close()
 		done(answer)
 	}
-	// the web's: {Verb} Q at the left; Cancel, then {Verb} (the default)
-	// at the right
+	// the web's: {Verb} Q at the left; Cancel, then {Verb} (drawn as the
+	// default, and focused) at the right; not the default (goframework
+	// #124): the web's dialog is no form, Return on an exclude does nothing
 	do := uiid.Named("opConfirm.ok", card.Button("", Verb, true, func() { finish(false) }))
+	do.SetDefault(false)
 	queue := uiid.Named("opConfirm.queue", card.Button("", Verb+" Q", false, func() { finish(true) }))
 	cancel := uiid.Named("opConfirm.cancel", card.Button("", "Cancel", false, c.Close))
 	c.Foot([]widget.Component{queue}, cancel, do)

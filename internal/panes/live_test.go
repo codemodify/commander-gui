@@ -438,6 +438,20 @@ func TestLive(t *testing.T) {
 		t.Error("F5 opened no dialog")
 	}
 	l.shot("06-copy-dialog")
+	// Return in the excludes' patterns does nothing, as the web's: Copy
+	// is drawn as the default but is not one (goframework #124)
+	if overlay := l.window.Overlay(); overlay != nil {
+		patterns, ok := widget.Find[*widgets.TextField](overlay)
+		if !ok {
+			t.Fatal("the copy dialog has no patterns field")
+		}
+		patterns.RequestFocus()
+		l.key(platform.KeyReturn, 0, 0)
+		l.pump(200 * time.Millisecond)
+		if l.window.Overlay() == nil {
+			t.Error("Return in the excludes' patterns closed the copy dialog")
+		}
+	}
 	l.key(platform.KeyEscape, 0, 0)
 
 	// Tab gives the other pane the keyboard

@@ -13,11 +13,16 @@ import (
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
+	pdf "goframework.io/codecs-document-pdf"
+	pdfview "goframework.io/desktop-ui-pdf"
 	richtext "goframework.io/desktop-ui-richtext"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
+
+	// the standard 14 fonts, which PDFs name without embedding them
+	_ "goframework.io/graphics-pdf-fonts"
 )
 
 // viewer is the quick viewer (Ctrl+Q): a file shown in the other pane,
@@ -29,9 +34,12 @@ import (
 // whole first up to model.WholeLimit. The Viewer keeps its settings (wrap,
 // line numbers) and the last search from file to file; a file that is not
 // text shows in hex, a text not. Pictures are read whole and decoded here;
-// Markdown is the daemon's HTML (Files.Markdown) in a rich-text view;
-// PDFs are opened with the desktop's program (Desktop.Launch "open"), the
-// toolkit having no PDF view.
+// Markdown is the daemon's HTML (Files.Markdown) in a rich-text view.
+// A PDF shows in desktop-ui-pdf's view (pdfview.View, one per pane), read
+// at offsets through Files.Read as a text is, where the web shows it in
+// the browser's own viewer: the view's bar, status line, menu and keys
+// (while it has the keyboard) are that viewer's; the header is the
+// quick viewer's, "PDF" and no ☰, as the web's.
 //
 // The keys are the web's: the Viewer's own that the web's keymap binds
 // (the arrows up and down, the pages, Home, End, the letters and signs it
@@ -89,6 +97,8 @@ type viewerPane struct {
 	info     widget.Component
 	summary  *widgets.Label
 	details  *widgets.TextArea
+	// pdf is the PDF view, made once
+	pdf *pdfview.View
 	// searched is the last search asked, which the Viewer keeps: the next
 	// and previous match are dimmed without one
 	searched bool
@@ -192,6 +202,7 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	v.info = widgets.NewPad(8, widgets.NewColumn(v.summary, v.details).WithGap(4))
 	v.textPart = widgets.NewColumn(v.info, v.text).WithGap(0)
 	v.textPart.AddFlex(v.text, 1)
+	v.pdf = pdfview.New()
 	column := widgets.NewColumn(widgets.NewPad(4, header), widgets.NewSeparator(), v.body).WithGap(0)
 	column.AddFlex(v.body, 1)
 	// where the contract's driver finds the viewer (no contract ID)
@@ -214,6 +225,7 @@ func (thisRef *viewer) close(pane string) {
 	v.menu.SetVisible(false)
 	v.setBody(nil)
 	v.text.SetSource(bytes.NewReader(nil), 0)
+	v.pdf.Close()
 	if v.dialog != nil {
 		v.dialog.close()
 	}
@@ -264,6 +276,7 @@ func (thisRef *viewer) show(pane string, place api.Place) {
 	v.menu.SetVisible(false)
 	v.setBody(nil)
 	v.text.SetSource(bytes.NewReader(nil), 0)
+	v.pdf.Close()
 	if !v.open {
 		v.open = true
 		var host widget.Component
@@ -288,20 +301,7 @@ func (thisRef *viewer) show(pane string, place api.Place) {
 	case model.ImageKind:
 		thisRef.picture(v, place, live)
 	case model.PDFKind:
-		v.meta.SetText("PDF")
-		v.note("Opening the PDF with the system's viewer…")
-		f.a.Go(func(ctx context.Context) error {
-			return f.a.API.Desktop.Launch(ctx, api.LaunchRequest{Kind: "open", Places: []api.Place{place}})
-		}, func(err error) {
-			if !live() {
-				return
-			}
-			if err != nil {
-				v.note("PDF: " + err.Error())
-				return
-			}
-			v.note("The PDF is open in the system's viewer: the quick viewer shows no PDFs (commander's goframework-gaps #23).")
-		})
+		thisRef.showPDF(ctx, v, place, live)
 	case model.MarkdownKind:
 		thisRef.markdown(v, place, live)
 	default:
@@ -362,19 +362,9 @@ func (thisRef *viewer) text(ctx context.Context, v *viewerPane, place api.Place,
 	var total int64
 	binary := false
 	f.a.Go(func(context.Context) error {
-		entry, err := f.a.API.Files.Stat(ctx, place)
-		if err != nil {
-			return errUnreadable
-		}
-		total = entry.Size
-		source = placeReader{ctx: ctx, files: f.a.API.Files, place: place}
-		if place.Archive != "" && total <= model.WholeLimit {
-			// an archive's file is read only in order: once, whole
-			data, err := read(ctx, f.a.API.Files, place, max(total, 1))
-			if err != nil {
-				return err
-			}
-			source, total = bytes.NewReader(data), int64(len(data))
+		var err error
+		if source, total, err = readerOf(ctx, f.a.API.Files, place); err != nil {
+			return err
 		}
 		head := make([]byte, min(total, model.HeadLimit))
 		n, err := source.ReadAt(head, 0)
@@ -403,6 +393,62 @@ func (thisRef *viewer) text(ctx context.Context, v *viewerPane, place api.Place,
 		if binary {
 			thisRef.describe(ctx, v, place, live)
 		}
+	})
+}
+
+// readerOf is a file to read at offsets, and its size: read through
+// Files.Read a part at a time (placeReader), an archive's file, which the
+// daemon reads only in order, once and whole up to model.WholeLimit.
+func readerOf(ctx context.Context, files api.Files, place api.Place) (io.ReaderAt, int64, error) {
+	entry, err := files.Stat(ctx, place)
+	if err != nil {
+		return nil, 0, errUnreadable
+	}
+	if place.Archive != "" && entry.Size <= model.WholeLimit {
+		data, err := read(ctx, files, place, max(entry.Size, 1))
+		if err != nil {
+			return nil, 0, err
+		}
+		return bytes.NewReader(data), int64(len(data)), nil
+	}
+	return placeReader{ctx: ctx, files: files, place: place}, entry.Size, nil
+}
+
+// showPDF shows a PDF in the pane's PDF view: the document opened and its
+// pages read off the UI goroutine, through Files.Read; a document that
+// needs a password handed over unread, for the view's bar to ask it.
+func (thisRef *viewer) showPDF(ctx context.Context, v *viewerPane, place api.Place, live func() bool) {
+	f := thisRef.features
+	var source io.ReaderAt
+	var total int64
+	var document *pdf.Document
+	f.a.Go(func(context.Context) error {
+		var err error
+		if source, total, err = readerOf(ctx, f.a.API.Files, place); err != nil {
+			return err
+		}
+		if document, err = pdf.Open(source, total, pdf.Options{}); err != nil {
+			return err
+		}
+		_, err = document.Pages() // read once, kept: the view lays them out
+		return err
+	}, func(err error) {
+		if !live() {
+			return
+		}
+		v.meta.SetText("PDF")
+		switch {
+		case errors.Is(err, pdf.ErrPassword):
+			err = v.pdf.OpenReaderAt(source, total)
+		case err == nil:
+			err = v.pdf.OpenDocument(document)
+		}
+		if err != nil && !errors.Is(err, pdfview.ErrPassword) {
+			v.note("PDF: " + err.Error())
+			return
+		}
+		v.pdf.SetLabel(model.Base(place))
+		v.setBody(v.pdf)
 	})
 }
 

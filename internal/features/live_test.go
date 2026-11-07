@@ -1,6 +1,7 @@
 package features
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	api "github.com/codemodify/commander/commanderapi"
 	client "goframework.io/app-plugin/client"
 	ui "goframework.io/desktop-ui"
+	pdfview "goframework.io/desktop-ui-pdf"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/a11y"
 	"goframework.io/desktop-ui/platform"
@@ -380,7 +382,31 @@ func TestLiveViewer(t *testing.T) {
 		t.Error("the ☰ shows over Markdown")
 	}
 	open(place("photos/pixel.png"), "1×1")
-	shown := open(place("docs/notes/todo.txt"), "23 B")
+	// a PDF in desktop-ui-pdf's view (goframework #23), read through the
+	// daemon: "PDF" and no ☰ over it, as the web's; its text searched
+	document := filepath.Join(l.home, fmt.Sprintf("viewer-%d.pdf", time.Now().UnixNano()))
+	if err := os.WriteFile(document, samplePDF("commander quick view", 3), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Remove(document) })
+	shown := open(place(filepath.Base(document)), "PDF")
+	l.until("the PDF's pages", 10*time.Second, func() bool { return shown.pdf.PageCount() == 3 })
+	if shown.menu.Visible() || shown.pdf.Failure() != nil || shown.pdf.Label() != filepath.Base(document) {
+		t.Errorf("a PDF: ☰ shown %v, failure %v, label %q", shown.menu.Visible(), shown.pdf.Failure(), shown.pdf.Label())
+	}
+	if err := shown.pdf.Search(pdfview.Query{Text: "page 3"}); err != nil {
+		t.Fatal(err)
+	}
+	l.until("the PDF's match", 10*time.Second, func() bool { _, _, _, ok := shown.pdf.Match(); return ok })
+	if page, _, _, _ := shown.pdf.Match(); page != 2 {
+		t.Errorf("page 3 found on the page at %d", page)
+	}
+	l.pump(500 * time.Millisecond)
+	l.shot("viewer-pdf-searched")
+	shown = open(place("docs/notes/todo.txt"), "23 B")
+	if shown.pdf.PageCount() != 0 {
+		t.Error("the PDF stays open under a text")
+	}
 	if got := rows(shown); !strings.Contains(got, "second line") || shown.text.Hex() || !shown.menu.Visible() {
 		t.Errorf("a text: rows %q, hex %v, ☰ shown %v", got, shown.text.Hex(), shown.menu.Visible())
 	}
@@ -697,4 +723,118 @@ func TestLiveDialogs(t *testing.T) {
 			break
 		}
 	}
+}
+
+// Return where the web's dialog is no form presses nothing (goframework
+// #124): on a sync job's switch (New… drawn as the default but not one;
+// Space turns the switch), in a settings field (Close), in a connection's
+// field (Save).
+func TestLiveEnterIsNoDefault(t *testing.T) {
+	l := newLive(t)
+	id := fmt.Sprintf("enter-%d", time.Now().UnixNano())
+	l.apply(api.Command{SavePairing: &api.Pairing{ID: id, Name: id, Source: api.Place{Path: l.home + "/docs"}, Target: api.Place{Path: l.home + "/empty"}}})
+	defer l.apply(api.Command{RemovePairing: id})
+	disabled := func() bool {
+		for _, pairing := range l.a.Mirror.State().Pairings {
+			if pairing.ID == id {
+				return pairing.Disabled
+			}
+		}
+		t.Fatal("the sync job is gone")
+		return false
+	}
+	l.a.Hooks.ShowPairings()
+	l.pump(200 * time.Millisecond)
+	// the switch on the job's card (the jobs made elsewhere have theirs)
+	var switched *widgets.Switch
+	widget.Walk(l.features.pairings.cards, func(c widget.Component) {
+		card, ok := c.(*widgets.Panel)
+		if !ok || switched != nil {
+			return
+		}
+		ours := false
+		widget.Walk(card, func(c widget.Component) {
+			if label, ok := c.(*widgets.Label); ok && widget.PlainText(label.Text) == id {
+				ours = true
+			}
+		})
+		if ours {
+			switched, _ = widget.Find[*widgets.Switch](card)
+		}
+	})
+	if switched == nil {
+		t.Fatal("no switch")
+	}
+	switched.RequestFocus()
+	l.key(platform.KeyReturn, 0)
+	l.pump(300 * time.Millisecond)
+	l.shot("enter-sync-switch")
+	if editor := l.features.pairings.editor; editor != nil && editor.open {
+		t.Error("Return on the switch opened the sync job editor (New…)")
+	}
+	if !switched.On || disabled() {
+		t.Error("Return on the switch turned it")
+	}
+	l.key(platform.KeySpace, 0)
+	l.until("the job disabled by Space", 10*time.Second, disabled)
+	l.features.pairings.manager.close()
+
+	l.a.Hooks.ShowSettings()
+	l.pump(200 * time.Millisecond)
+	for _, field := range l.features.settings.groups {
+		field.RequestFocus()
+		break
+	}
+	l.key(platform.KeyReturn, 0)
+	l.pump(200 * time.Millisecond)
+	if !l.features.settings.dialog.open {
+		t.Error("Return in a settings field closed the settings")
+	}
+	l.features.settings.dialog.close()
+
+	before := len(l.a.Mirror.State().Connections)
+	l.features.connections.edit(api.LeftPane, api.SourceDescription{Name: "commander-plugin-fs-ftp", Kind: "remote", Title: "FTP",
+		Form: []api.Field{{Key: "location", Label: "Host", Kind: "text"}}}, "")
+	l.pump(200 * time.Millisecond)
+	if _, ok := l.window.Focus().(*widgets.TextField); !ok {
+		t.Errorf("the connection editor's keys are on %T, not its first field", l.window.Focus())
+	}
+	l.key(platform.KeyReturn, 0)
+	l.pump(300 * time.Millisecond)
+	l.shot("enter-connection-field")
+	if !l.features.connections.editor.dialog.open || len(l.a.Mirror.State().Connections) != before {
+		t.Error("Return in a connection's field saved it")
+	}
+	l.features.connections.editor.dialog.close()
+}
+
+// samplePDF is a PDF of pages pages, each saying text and its number in
+// Helvetica (one of the standard 14, not embedded).
+func samplePDF(text string, pages int) []byte {
+	var out bytes.Buffer
+	var offsets []int
+	object := func(body string) {
+		offsets = append(offsets, out.Len())
+		fmt.Fprintf(&out, "%d 0 obj\n%s\nendobj\n", len(offsets), body)
+	}
+	out.WriteString("%PDF-1.7\n")
+	kids := []string{}
+	for page := range pages {
+		kids = append(kids, fmt.Sprintf("%d 0 R", 4+2*page))
+	}
+	object("<< /Type /Catalog /Pages 2 0 R >>")
+	object(fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), pages))
+	object("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+	for page := range pages {
+		object(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>", 5+2*page))
+		content := fmt.Sprintf("BT /F1 24 Tf 72 700 Td (%s, page %d) Tj ET", text, page+1)
+		object(fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content))
+	}
+	start := out.Len()
+	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(offsets)+1)
+	for _, offset := range offsets {
+		fmt.Fprintf(&out, "%010d 00000 n \n", offset)
+	}
+	fmt.Fprintf(&out, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offsets)+1, start)
+	return out.Bytes()
 }
