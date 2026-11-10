@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	_ "image/gif"  // the viewer's GIF files (widgets.LoadPicture)
+	_ "image/jpeg" // and JPEG files
 	"io"
 	"strings"
 

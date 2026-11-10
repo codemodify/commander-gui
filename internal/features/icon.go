@@ -7,6 +7,7 @@ import (
 	api "github.com/codemodify/commander/commanderapi"
 	"github.com/codemodify/commander/pkg/icons"
 	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/svg"
 	"goframework.io/graphics-paint2d"
 )
 
@@ -38,7 +39,7 @@ func svgIcon(stem string, read func() []byte) style.ToolIcon {
 	source := read()
 	// parsed once, drawn in every ink asked: currentColor is the ink; a PNG
 	// wrapped in SVG (pkg/icons' help and target) is drawn whole in it
-	picture, _ := style.ParseSVGPicture(source)
+	picture, _ := svg.Parse(source)
 	mask := bytes.Contains(source, []byte("<image"))
 	id, err := style.RegisterIcon(stem, func(ctx *paint2d.Context, b paint2d.Rect, col paint2d.Color) {
 		if picture == nil {

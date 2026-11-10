@@ -6,6 +6,7 @@ import (
 
 	"github.com/codemodify/commander/pkg/icons"
 	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/svg"
 	paint2d "goframework.io/graphics-paint2d"
 )
 
@@ -18,7 +19,7 @@ import (
 // and target), drawn whole in the ink by its coverage; the others are
 // fill:currentColor, drawn with currentColor as the ink.
 type glyph struct {
-	picture *style.SVGPicture
+	picture *svg.Picture
 	mask    bool
 }
 
@@ -39,7 +40,7 @@ func glyphOf(name string) glyph {
 	func() {
 		defer func() { _ = recover() }() // icons.Read panics on a missing asset
 		source := icons.Read(name)
-		made.picture, _ = style.ParseSVGPicture(source)
+		made.picture, _ = svg.Parse(source)
 		made.mask = bytes.Contains(source, []byte("<image"))
 	}()
 	glyphs.byName[name] = made
