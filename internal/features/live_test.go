@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -58,11 +57,22 @@ func newLive(t *testing.T) *live {
 	t.Setenv("GOFRAMEWORK_DESKTOP_UI_ANIMATIONS", "0")
 	ctx, quit := context.WithCancel(context.Background())
 	application := ui.New(ui.Options{Headless: true, AppID: "commander"})
-	caller := &caller{}
-	a := app.New(ctx, application, app.APIs{
-		Files: api.NewFiles(caller), Jobs: api.NewJobs(caller), Terminals: api.NewTerminals(caller),
-		Connections: api.NewConnections(caller), Desktop: api.NewDesktop(caller), Daemon: api.NewDaemon(caller),
-	}, api.NewWorkspace(caller))
+	var a *app.App
+	connection, err := client.New(client.Options{Address: address, Name: "desktop-test", Version: "0", Token: "none", Reconnect: true,
+		Connected: func(ctx context.Context, _ *client.Connection) {
+			application.Post(func() { a.SetConnected(true) })
+			a.Mirror.Follow(ctx)
+			application.Post(func() { a.SetConnected(false) })
+		}}, client.OnEvent(api.ProgressEvent, func(_ context.Context, progress []api.JobProgress) {
+		application.Post(func() { a.Progress.Update(progress) })
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a = app.New(ctx, application, app.APIs{
+		Files: api.NewFiles(connection), Jobs: api.NewJobs(connection), Terminals: api.NewTerminals(connection),
+		Connections: api.NewConnections(connection), Desktop: api.NewDesktop(connection), Daemon: api.NewDaemon(connection),
+	}, api.NewWorkspace(connection))
 	window, err := application.NewWindow(platform.WindowOptions{Title: "commander", Width: 1200, Height: 760, Headless: true})
 	if err != nil {
 		t.Fatal(err)
@@ -83,23 +93,10 @@ func newLive(t *testing.T) *live {
 	row.AddFlex(columns[0], 1)
 	row.AddFlex(columns[1], 1)
 	window.SetContent(row)
-	go func() {
-		connection, err := client.Connect(ctx, client.Options{Address: address, Name: "desktop-test", Version: "0", Token: "none", Reconnect: true,
-			Connected: func(ctx context.Context, connection *client.Connection) {
-				caller.set(connection)
-				application.Post(func() { a.SetConnected(true) })
-				a.Mirror.Follow(ctx)
-				application.Post(func() { a.SetConnected(false) })
-			}}, client.OnEvent(api.ProgressEvent, func(_ context.Context, progress []api.JobProgress) {
-			application.Post(func() { a.Progress.Update(progress) })
-		}))
-		if err == nil {
-			<-ctx.Done()
-			connection.Close()
-		}
-	}()
+	connection.Start()
 	t.Cleanup(func() {
 		quit()
+		connection.Close()
 		a.Wait()
 	})
 	l.until("the workspace", 10*time.Second, func() bool { return a.Mirror.State() != nil && a.Connected })
@@ -183,41 +180,6 @@ func (thisRef *live) call(fn func(ctx context.Context) error) {
 	if failed != nil {
 		thisRef.t.Fatal(failed)
 	}
-}
-
-// caller calls through the connection once there is one.
-type caller struct {
-	lock       sync.Mutex
-	connection *client.Connection
-	uses       [][2]string
-}
-
-func (thisRef *caller) set(connection *client.Connection) {
-	thisRef.lock.Lock()
-	defer thisRef.lock.Unlock()
-	thisRef.connection = connection
-	for _, use := range thisRef.uses {
-		connection.Use(use[0], use[1])
-	}
-}
-
-func (thisRef *caller) Use(api, version string) {
-	thisRef.lock.Lock()
-	defer thisRef.lock.Unlock()
-	thisRef.uses = append(thisRef.uses, [2]string{api, version})
-	if thisRef.connection != nil {
-		thisRef.connection.Use(api, version)
-	}
-}
-
-func (thisRef *caller) Invoke(ctx context.Context, function string, in, out any) error {
-	thisRef.lock.Lock()
-	connection := thisRef.connection
-	thisRef.lock.Unlock()
-	if connection == nil {
-		return fmt.Errorf("%s: %w", function, client.ErrNotConnected)
-	}
-	return connection.Invoke(ctx, function, in, out)
 }
 
 // screen is a terminal's screen as text.

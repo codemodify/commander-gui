@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -29,31 +28,6 @@ import (
 // The panes driven headless against a live commanderd: set
 // COMMANDER_DAEMON (ws://127.0.0.1:51000/clients) and COMMANDER_SHOTS (a
 // folder for the frames). Without them the test is skipped.
-
-type liveCaller struct {
-	lock       sync.Mutex
-	connection *client.Connection
-	uses       [][2]string
-}
-
-func (thisRef *liveCaller) Use(name, version string) {
-	thisRef.lock.Lock()
-	defer thisRef.lock.Unlock()
-	thisRef.uses = append(thisRef.uses, [2]string{name, version})
-	if thisRef.connection != nil {
-		thisRef.connection.Use(name, version)
-	}
-}
-
-func (thisRef *liveCaller) Invoke(ctx context.Context, function string, in, out any) error {
-	thisRef.lock.Lock()
-	connection := thisRef.connection
-	thisRef.lock.Unlock()
-	if connection == nil {
-		return client.ErrNotConnected
-	}
-	return connection.Invoke(ctx, function, in, out)
-}
 
 type live struct {
 	t      *testing.T
@@ -81,11 +55,22 @@ func startLiveWith(t *testing.T, before func(a *app.App)) *live {
 		// theme; vscode-night by default), the panes following it
 		application.SetTheme(style.ThemeOverride{Pack: pack})
 	}
-	caller := &liveCaller{}
-	a := app.New(ctx, application, app.APIs{
-		Files: api.NewFiles(caller), Jobs: api.NewJobs(caller), Terminals: api.NewTerminals(caller),
-		Connections: api.NewConnections(caller), Desktop: api.NewDesktop(caller), Daemon: api.NewDaemon(caller),
-	}, api.NewWorkspace(caller))
+	var a *app.App
+	connection, err := client.New(client.Options{
+		Address: address, Name: "desktop-test", Version: "test", Token: "none", Reconnect: true,
+		Connected: func(ctx context.Context, _ *client.Connection) {
+			a.UI.Post(func() { a.SetConnected(true) })
+			_ = a.Mirror.Follow(ctx)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { connection.Close() })
+	a = app.New(ctx, application, app.APIs{
+		Files: api.NewFiles(connection), Jobs: api.NewJobs(connection), Terminals: api.NewTerminals(connection),
+		Connections: api.NewConnections(connection), Desktop: api.NewDesktop(connection), Daemon: api.NewDaemon(connection),
+	}, api.NewWorkspace(connection))
 	window, err := application.NewWindow(platform.WindowOptions{Title: "commander", Width: 1400, Height: 860})
 	if err != nil {
 		t.Fatal(err)
@@ -101,21 +86,7 @@ func startLiveWith(t *testing.T, before func(a *app.App)) *live {
 			p = r.p
 		}
 	})
-	go func() {
-		_, _ = client.Connect(ctx, client.Options{
-			Address: address, Name: "desktop-test", Version: "test", Token: "none", Reconnect: true,
-			Connected: func(ctx context.Context, connection *client.Connection) {
-				caller.lock.Lock()
-				caller.connection = connection
-				for _, use := range caller.uses {
-					connection.Use(use[0], use[1])
-				}
-				caller.lock.Unlock()
-				a.UI.Post(func() { a.SetConnected(true) })
-				_ = a.Mirror.Follow(ctx)
-			},
-		})
-	}()
+	connection.Start()
 	l := &live{t: t, app: application, window: window, a: a, p: p, shots: shots}
 	l.until("the workspace and the listings", func() bool {
 		left, right := p.panes[api.LeftPane], p.panes[api.RightPane]

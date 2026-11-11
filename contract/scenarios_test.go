@@ -12,7 +12,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 	"unicode"
@@ -209,42 +208,6 @@ func readJSON(path string, into any) error {
 
 // --- the window ------------------------------------------------------------------
 
-// caller is the APIs' caller: through the connection once there is one
-// (main's lateCaller).
-type caller struct {
-	lock       sync.Mutex
-	connection *client.Connection
-	uses       [][2]string
-}
-
-func (thisRef *caller) set(connection *client.Connection) {
-	thisRef.lock.Lock()
-	defer thisRef.lock.Unlock()
-	thisRef.connection = connection
-	for _, use := range thisRef.uses {
-		connection.Use(use[0], use[1])
-	}
-}
-
-func (thisRef *caller) Use(name, version string) {
-	thisRef.lock.Lock()
-	defer thisRef.lock.Unlock()
-	thisRef.uses = append(thisRef.uses, [2]string{name, version})
-	if thisRef.connection != nil {
-		thisRef.connection.Use(name, version)
-	}
-}
-
-func (thisRef *caller) Invoke(ctx context.Context, function string, in, out any) error {
-	thisRef.lock.Lock()
-	connection := thisRef.connection
-	thisRef.lock.Unlock()
-	if connection == nil {
-		return fmt.Errorf("%s: %w", function, client.ErrNotConnected)
-	}
-	return connection.Invoke(ctx, function, in, out)
-}
-
 type driver struct {
 	t        *testing.T
 	session  session
@@ -254,6 +217,7 @@ type driver struct {
 	application *ui.Application
 	window      *ui.Window
 	a           *app.App
+	connection  *client.Connection
 	quit        context.CancelFunc
 	// lastClick: a click soon after another near it would be a double
 	// click; the next waits
@@ -268,43 +232,42 @@ type driver struct {
 func (thisRef *driver) start() error {
 	ctx, quit := context.WithCancel(context.Background())
 	application := ui.New(ui.Options{Headless: true, AppID: "commander"})
-	calls := &caller{}
-	a := app.New(ctx, application, app.APIs{
-		Files: api.NewFiles(calls), Jobs: api.NewJobs(calls), Terminals: api.NewTerminals(calls),
-		Connections: api.NewConnections(calls), Desktop: api.NewDesktop(calls), Daemon: api.NewDaemon(calls),
-	}, api.NewWorkspace(calls))
-	window, err := application.NewWindow(platform.WindowOptions{Title: "commander", Width: 1400, Height: 860, MinWidth: 900, MinHeight: 520, Headless: true})
-	if err != nil {
-		quit()
-		return err
-	}
-	a.Window = window
-	features.Init(a)
-	panes.Init(a)
-	thisRef.application, thisRef.window, thisRef.a, thisRef.quit = application, window, a, quit
 	address := thisRef.session.Daemon
 	if thisRef.session.Socket != "" {
 		if _, err := os.Stat(thisRef.session.Socket); err == nil {
 			address = "unix://" + filepath.ToSlash(thisRef.session.Socket)
 		}
 	}
-	go func() {
-		connection, err := client.Connect(ctx, client.Options{
-			Address: address, Name: "desktop", Version: "contract", Token: "none", Reconnect: true,
-			Connected: func(ctx context.Context, connection *client.Connection) {
-				calls.set(connection)
-				application.Post(func() { a.SetConnected(true) })
-				_ = a.Mirror.Follow(ctx)
-				application.Post(func() { a.SetConnected(false) })
-			},
-		}, client.OnEvent(api.ProgressEvent, func(_ context.Context, progress []api.JobProgress) {
-			application.Post(func() { a.Progress.Update(progress) })
-		}))
-		if err == nil {
-			<-ctx.Done()
-			connection.Close()
-		}
-	}()
+	var a *app.App
+	connection, err := client.New(client.Options{
+		Address: address, Name: "desktop", Version: "contract", Token: "none", Reconnect: true,
+		Connected: func(ctx context.Context, _ *client.Connection) {
+			application.Post(func() { a.SetConnected(true) })
+			_ = a.Mirror.Follow(ctx)
+			application.Post(func() { a.SetConnected(false) })
+		},
+	}, client.OnEvent(api.ProgressEvent, func(_ context.Context, progress []api.JobProgress) {
+		application.Post(func() { a.Progress.Update(progress) })
+	}))
+	if err != nil {
+		quit()
+		return err
+	}
+	a = app.New(ctx, application, app.APIs{
+		Files: api.NewFiles(connection), Jobs: api.NewJobs(connection), Terminals: api.NewTerminals(connection),
+		Connections: api.NewConnections(connection), Desktop: api.NewDesktop(connection), Daemon: api.NewDaemon(connection),
+	}, api.NewWorkspace(connection))
+	window, err := application.NewWindow(platform.WindowOptions{Title: "commander", Width: 1400, Height: 860, MinWidth: 900, MinHeight: 520, Headless: true})
+	if err != nil {
+		quit()
+		connection.Close()
+		return err
+	}
+	a.Window = window
+	features.Init(a)
+	panes.Init(a)
+	thisRef.application, thisRef.window, thisRef.a, thisRef.connection, thisRef.quit = application, window, a, connection, quit
+	connection.Start()
 	return thisRef.until("the workspace and the listings", 15*time.Second, func() bool {
 		return a.Connected && a.Mirror.State() != nil && len(thisRef.rows("left")) > 1 && len(thisRef.rows("right")) > 1
 	}, nil)
@@ -317,7 +280,7 @@ func (thisRef *driver) stop() {
 	}
 	thisRef.quit()
 	done := make(chan struct{})
-	go func() { thisRef.a.Wait(); close(done) }()
+	go func() { thisRef.connection.Close(); thisRef.a.Wait(); close(done) }()
 	for waiting := true; waiting; {
 		select {
 		case <-done:
@@ -328,7 +291,7 @@ func (thisRef *driver) stop() {
 	}
 	thisRef.window.Close()
 	thisRef.application.Quit()
-	thisRef.quit, thisRef.a, thisRef.window, thisRef.application = nil, nil, nil, nil
+	thisRef.quit, thisRef.a, thisRef.connection, thisRef.window, thisRef.application = nil, nil, nil, nil, nil
 }
 
 // pump runs the loop for d.

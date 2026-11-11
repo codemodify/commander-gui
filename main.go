@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/codemodify/commander-gui/internal/app"
@@ -25,6 +24,7 @@ import (
 	"github.com/codemodify/commander-gui/internal/panes"
 	api "github.com/codemodify/commander/commanderapi"
 	client "goframework.io/app-plugin/client"
+	"goframework.io/app-spec/protocol"
 	"goframework.io/cliflags"
 	ui "goframework.io/desktop-ui"
 	_ "goframework.io/desktop-ui-platform-all"
@@ -78,15 +78,23 @@ func run(given *flags) error {
 	defer quit()
 
 	application := ui.New(ui.Options{Headless: given.Headless, AppID: "commander"})
-	caller := &lateCaller{}
-	a := app.New(ctx, application, app.APIs{
-		Files:       api.NewFiles(caller),
-		Jobs:        api.NewJobs(caller),
-		Terminals:   api.NewTerminals(caller),
-		Connections: api.NewConnections(caller),
-		Desktop:     api.NewDesktop(caller),
-		Daemon:      api.NewDaemon(caller),
-	}, api.NewWorkspace(caller))
+	// the connection first, not dialling yet: the APIs are made from it,
+	// and their calls fail with client.ErrNotConnected until it connects,
+	// and again between connections (R31)
+	var a *app.App
+	connection, err := newConnection(address,
+		func(ctx context.Context) {
+			a.UI.Post(func() { a.SetConnected(true) })
+			a.Mirror.Follow(ctx)
+			a.UI.Post(func() { a.SetConnected(false) })
+		},
+		func(progress []api.JobProgress) { a.UI.Post(func() { a.Progress.Update(progress) }) })
+	if err != nil {
+		return err
+	}
+	defer connection.Close()
+	apis, workspace := apisOf(connection)
+	a = app.New(ctx, application, apis, workspace)
 	// the desktop's frame until the workspace says Settings' title bar
 	// (the features apply it as it comes, Window.SetDecorations)
 	window, err := application.NewWindow(app.WindowOptions())
@@ -99,7 +107,17 @@ func run(given *flags) error {
 	features.Init(a)
 	panes.Init(a)
 
-	go connect(ctx, a, caller, address)
+	connection.Start()
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-connection.Done():
+			// a refusal before the first connection ends the dialling
+			if err := connection.Err(); err != nil && !errors.Is(err, context.Canceled) {
+				fmt.Fprintln(os.Stderr, "commander-gui: connecting to commanderd:", err)
+			}
+		}
+	}()
 
 	if given.Headless {
 		// a moment for the workspace and the listings to come
@@ -119,67 +137,30 @@ func run(given *flags) error {
 	}
 	err = application.Run()
 	quit()
+	connection.Close() // its calls end, and with them the renderer's background work
 	a.Wait()
 	return err
 }
 
-// connect keeps the connection to commanderd, again whenever it ends, until
-// ctx ends.
-func connect(ctx context.Context, a *app.App, caller *lateCaller, address string) {
-	connection, err := client.Connect(ctx, client.Options{
+// newConnection makes the connection to commanderd at address, without
+// dialling (Start dials, and again whenever a connection ends): connected
+// runs at each connection, until its ctx ends with it; progress hears the
+// jobs' progress.
+func newConnection(address string, connected func(ctx context.Context), progress func([]api.JobProgress)) (*client.Connection, error) {
+	return client.New(client.Options{
 		Address: address, Name: "desktop", Version: Version, Reconnect: true,
-		Connected: func(ctx context.Context, connection *client.Connection) {
-			caller.set(connection)
-			a.UI.Post(func() { a.SetConnected(true) })
-			a.Mirror.Follow(ctx)
-			a.UI.Post(func() { a.SetConnected(false) })
-		},
-	}, client.OnEvent(api.ProgressEvent, func(_ context.Context, progress []api.JobProgress) {
-		a.UI.Post(func() { a.Progress.Update(progress) })
-	}))
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			fmt.Fprintln(os.Stderr, "commander-gui: connecting to commanderd:", err)
-		}
-		return
-	}
-	<-ctx.Done()
-	connection.Close()
+		Connected: func(ctx context.Context, _ *client.Connection) { connected(ctx) },
+	}, client.OnEvent(api.ProgressEvent, func(_ context.Context, jobs []api.JobProgress) { progress(jobs) }))
 }
 
-// lateCaller is the APIs' caller before and between connections: it calls
-// through the connection once there is one, and fails a call meanwhile as
-// the connection would (client.ErrNotConnected).
-type lateCaller struct {
-	lock       sync.Mutex
-	connection *client.Connection
-	uses       [][2]string
-}
-
-func (thisRef *lateCaller) set(connection *client.Connection) {
-	thisRef.lock.Lock()
-	defer thisRef.lock.Unlock()
-	thisRef.connection = connection
-	for _, use := range thisRef.uses {
-		connection.Use(use[0], use[1])
-	}
-}
-
-func (thisRef *lateCaller) Use(api, version string) {
-	thisRef.lock.Lock()
-	defer thisRef.lock.Unlock()
-	thisRef.uses = append(thisRef.uses, [2]string{api, version})
-	if thisRef.connection != nil {
-		thisRef.connection.Use(api, version)
-	}
-}
-
-func (thisRef *lateCaller) Invoke(ctx context.Context, function string, in, out any) error {
-	thisRef.lock.Lock()
-	connection := thisRef.connection
-	thisRef.lock.Unlock()
-	if connection == nil {
-		return fmt.Errorf("%s: %w", function, client.ErrNotConnected)
-	}
-	return connection.Invoke(ctx, function, in, out)
+// apisOf makes the APIs the renderer calls commanderd's through.
+func apisOf(caller protocol.Caller) (app.APIs, api.Workspace) {
+	return app.APIs{
+		Files:       api.NewFiles(caller),
+		Jobs:        api.NewJobs(caller),
+		Terminals:   api.NewTerminals(caller),
+		Connections: api.NewConnections(caller),
+		Desktop:     api.NewDesktop(caller),
+		Daemon:      api.NewDaemon(caller),
+	}, api.NewWorkspace(caller)
 }
