@@ -18,6 +18,7 @@ import (
 	"github.com/codemodify/commander-gui/internal/card"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
 )
@@ -53,7 +54,7 @@ func TestDialogs(t *testing.T) {
 	}
 	t.Setenv(platform.EnvTray, "fake")
 	t.Setenv(platform.EnvNotify, "fake")
-	t.Setenv("GOFRAMEWORK_DESKTOP_UI_ANIMATIONS", "0")
+	t.Setenv(style.AnimationsEnv, "0")
 	var s session
 	if err := readJSON(file, &s); err != nil {
 		t.Fatal(err)

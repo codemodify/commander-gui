@@ -54,7 +54,7 @@ func newLive(t *testing.T) *live {
 	}
 	t.Setenv(platform.EnvTray, "fake")
 	t.Setenv(platform.EnvNotify, "fake")
-	t.Setenv("GOFRAMEWORK_DESKTOP_UI_ANIMATIONS", "0")
+	t.Setenv(style.AnimationsEnv, "0")
 	ctx, quit := context.WithCancel(context.Background())
 	application := ui.New(ui.Options{Headless: true, AppID: "commander"})
 	var a *app.App
@@ -140,7 +140,7 @@ func (thisRef *live) shot(name string) {
 }
 
 // notes are the desktop notifications sent so far, at least n of them
-// (waited for): the notifier's fake keeps them (GOFRAMEWORK_DESKTOP_UI_NOTIFY=fake).
+// (waited for): the notifier's fake keeps them (platform.EnvNotify set to fake).
 func (thisRef *live) notes(n int) []platform.DesktopNotification {
 	thisRef.t.Helper()
 	thisRef.until("the notifier", 5*time.Second, func() bool { return thisRef.features.notifier != nil })

@@ -96,7 +96,7 @@ func TestScenarios(t *testing.T) {
 	}
 	t.Setenv(platform.EnvTray, "fake")
 	t.Setenv(platform.EnvNotify, "fake")
-	t.Setenv("GOFRAMEWORK_DESKTOP_UI_ANIMATIONS", "0")
+	t.Setenv(style.AnimationsEnv, "0")
 	var s session
 	if err := readJSON(file, &s); err != nil {
 		t.Fatal(err)
