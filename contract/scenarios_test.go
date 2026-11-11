@@ -718,7 +718,13 @@ func (thisRef *driver) place(pane string) string {
 		return path
 	}
 	if tab.Place.Archive != "" {
-		return normalPlace(relative(tab.Place.Archive) + "!/" + tab.Place.Path)
+		// "<outer>!/<archive>!/<path>" inside another archive, as the web's archivePath writes it
+		archives := append(slices.Clone(tab.Place.Outer), tab.Place.Archive)
+		text := relative(archives[0])
+		for _, next := range archives[1:] {
+			text += "!/" + strings.Trim(next, "/")
+		}
+		return normalPlace(text + "!/" + tab.Place.Path)
 	}
 	return normalPlace(relative(tab.Place.Path))
 }

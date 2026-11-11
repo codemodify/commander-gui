@@ -97,13 +97,11 @@ func (thisRef *panesUI) open(paneID string, item *Item) {
 		}
 		return
 	}
-	// an archive opens as a folder on the disk or on a connection; one
-	// inside an archive does nothing (one archive level for now)
+	// an archive opens as a folder wherever it lies: on the disk, on a
+	// connection, inside another archive (the daemon bounds how deep, R24)
 	thisRef.withArchives(func(extensions []string) {
 		if isArchive(item.Entry.Name, extensions) {
-			if place.Archive == "" {
-				thisRef.navigate(paneID, place.ArchiveRoot())
-			}
+			thisRef.navigate(paneID, place.ArchiveRoot())
 			return
 		}
 		thisRef.openFile(paneID, place)

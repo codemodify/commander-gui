@@ -206,7 +206,7 @@ func (thisRef *panesUI) letterContextOf(id string, archives []string) *letterCon
 	_, inTerminal := thisRef.keyOwner()
 	c := &letterContext{p: thisRef, id: id, pane: pane, files: files, writable: files && !pane.readOnly(), inTerminal: inTerminal}
 	if item := pane.cursorItem(); files && item != nil && !item.Parent && !item.Folder {
-		c.archive = pane.placeOf(item).Archive == "" && isArchive(item.Entry.Name, archives) // one archive level for now
+		c.archive = isArchive(item.Entry.Name, archives) // wherever it lies, inside an archive too
 	}
 	return c
 }

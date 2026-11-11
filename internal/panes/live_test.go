@@ -700,9 +700,10 @@ func TestLiveBig(t *testing.T) {
 	l.pump(300 * time.Millisecond)
 }
 
-// TestLiveNested: one archive level for now. Inside outer.zip, Enter on
-// in/inner.zip does nothing (no folder, no viewer); a file beside it still
-// opens in the viewer; up goes out to the disk.
+// TestLiveNested: an archive inside an archive opens (R24). Inside
+// outer.zip, Enter on in/inner.zip opens it as a folder (no viewer), up
+// leaves it for in with the cursor on it; a file beside it opens in the
+// viewer; up goes out to the disk.
 func TestLiveNested(t *testing.T) {
 	l := startLive(t)
 	left, right := api.LeftPane, api.RightPane
@@ -745,11 +746,20 @@ func TestLiveNested(t *testing.T) {
 	l.a.Hooks.OpenViewer = func(pane string, place api.Place) { viewed = append(viewed, place) }
 	t.Cleanup(func() { l.a.Hooks.OpenViewer = hook })
 	openRow("inner.zip")
-	l.pump(500 * time.Millisecond)
-	if in := (api.Place{Archive: outerZip, Path: "in"}); !here().Equal(in) || len(viewed) > 0 {
-		t.Errorf("Enter on the inner archive: at %+v, viewed %+v", here(), viewed)
+	inner := api.Place{Archive: "in/inner.zip", Outer: []string{outerZip}}
+	l.until("the inner archive", func() bool {
+		_, docs := l.p.panes[left].index["docs"]
+		_, b := l.p.panes[left].index["b.txt"]
+		return here().Equal(inner) && docs && b
+	})
+	if len(viewed) > 0 {
+		t.Errorf("Enter on the inner archive viewed %+v", viewed)
 	}
 	l.shot("30-nested")
+	l.key(platform.KeyBackspace, 0, 0)
+	l.until("out of the inner archive", func() bool {
+		return here().Equal(api.Place{Archive: outerZip, Path: "in"}) && l.cursor(left) == "inner.zip"
+	})
 	// a file beside it opens in the viewer
 	openRow("note.txt")
 	l.until("the viewer", func() bool { return len(viewed) == 1 })

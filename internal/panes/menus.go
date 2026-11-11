@@ -110,7 +110,7 @@ func (thisRef *panesUI) rowMenu(paneID string, row *Item, at paint2d.Point) {
 		)
 		thisRef.showMenu(uiid.ID("row"), at, menu...)
 	}
-	if one && !row.Folder && place.Archive == "" { // one archive level for now
+	if one && !row.Folder { // an archive wherever it lies, inside an archive too
 		thisRef.withArchives(func(extensions []string) { show(isArchive(row.Entry.Name, extensions)) })
 		return
 	}
