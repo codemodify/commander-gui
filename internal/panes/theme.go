@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"goframework.io/desktop-ui-widgets/kit"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 	paint2d "goframework.io/graphics-paint2d"
@@ -99,11 +100,14 @@ func paletteOf(look style.LookAndFeel) *palette {
 	lp := look.Palette()
 	bg := opaque(style.ViewBackgroundOf(look, style.StateNone), lp.Background)
 	strip := opaque(lp.Surface, bg)
-	fg := inkOn(opaque(lp.Text, bg), bg, strip)
-	if style.ContrastRatio(fg, strip) < style.MinInkContrast {
-		// a surface the view's ink does not read on: the strips on the
-		// view's ground, a shade off it
-		fg = inkOn(opaque(lp.Text, bg), bg)
+	text := opaque(lp.Text, bg)
+	fg := inkOn(text, bg, strip)
+	if !reads(fg, bg, strip) {
+		// grounds on each side of the luminance where black and white
+		// read alike (CDE's slate list under its sand strips): no ink
+		// reads on both, so the list's ink is the one that reads on the
+		// list, and the strips are the list's ground, a shade off it
+		fg = inkOn(text, bg)
 		strip = mix(fg, bg, 0.06)
 	}
 	accent := opaque(lp.Accent, fg)
@@ -121,15 +125,31 @@ func paletteOf(look style.LookAndFeel) *palette {
 	return p
 }
 
-// inkOn is c moved along its lightness until it reads on every ground
-// (style.ReadableInk on each in turn).
-func inkOn(c paint2d.Color, grounds ...paint2d.Color) paint2d.Color {
-	for range 2 {
-		for _, ground := range grounds {
-			c = style.ReadableInk(c, ground)
-		}
+// inkRatio is what the panes' words read at on the grounds they paint
+// themselves: the body-text minimum, with the framework's margin for
+// rounding to whole 8-bit colours (kit.WordsMargin).
+const inkRatio = style.MinInkContrast + kit.WordsMargin
+
+// least is the contrast c reads at on the ground it reads least on.
+func least(c paint2d.Color, grounds ...paint2d.Color) float64 {
+	worst := 21.0
+	for _, ground := range grounds {
+		worst = min(worst, style.ContrastRatio(c, ground))
 	}
-	return c
+	return worst
+}
+
+// reads is whether c reads on every ground.
+func reads(c paint2d.Color, grounds ...paint2d.Color) bool {
+	return least(c, grounds...) >= inkRatio
+}
+
+// inkOn is c moved along its lightness until it reads on every ground:
+// kit.LiftedInk, one walk over them all (lifting on each ground in turn
+// undoes itself on grounds either side of 0.179; it left CDE's list ink a
+// grey that read on neither, 1.8:1).
+func inkOn(c paint2d.Color, grounds ...paint2d.Color) paint2d.Color {
+	return kit.LiftedInk(c, inkRatio, func(c paint2d.Color) float64 { return least(c, grounds...) })
 }
 
 // opaque is c drawn over ground (ground for an unset c).
