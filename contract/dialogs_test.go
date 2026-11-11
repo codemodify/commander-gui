@@ -561,18 +561,31 @@ func (thisRef *driver) passwordFTP() (string, func()) {
 	return listener.Addr().String(), func() { _ = listener.Close() }
 }
 
-// addPlugin puts a source plugin among the session's (built from
-// commander beside this repository), for the daemon the next reset starts.
+// addPlugin puts a source plugin among the session's, for the daemon the
+// next reset starts: a link named after it to commander-plugins, the
+// program holding commander's sources (goframework R29), built from
+// commander beside this repository once a session.
 func (thisRef *driver) addPlugin(name string) error {
 	target := filepath.Join(thisRef.session.Work, "plugins", "commander-plugin-fs-"+name)
 	if _, err := os.Stat(target); err == nil {
 		return nil
 	}
-	build := exec.Command("go", "build", "-o", target, "./plugins/commander-plugin-fs-"+name)
-	build.Dir = filepath.Join(Repo(), "..", "commander")
-	build.Env = append(os.Environ(), "GOPROXY=off", "GOFLAGS=")
-	if out, err := build.CombinedOutput(); err != nil {
-		return fmt.Errorf("building the %s plugin: %v: %s", name, err, out)
+	program := filepath.Join(thisRef.session.Work, "bin", "commander-plugins")
+	if _, err := os.Stat(program); err != nil {
+		build := exec.Command("go", "build", "-o", program, "./plugins/commander-plugins")
+		build.Dir = filepath.Join(Repo(), "..", "commander")
+		build.Env = append(os.Environ(), "GOPROXY=off", "GOFLAGS=")
+		if out, err := build.CombinedOutput(); err != nil {
+			return fmt.Errorf("building commander-plugins: %v: %s", err, out)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	if os.Link(program, target) != nil {
+		if err := os.Symlink(program, target); err != nil {
+			return fmt.Errorf("linking the %s plugin: %v", name, err)
+		}
 	}
 	thisRef.added = append(thisRef.added, target)
 	return nil
