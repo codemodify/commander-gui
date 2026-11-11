@@ -18,7 +18,7 @@
 //
 // The scenario driver (scenarios_test.go, TestScenarios) plays every
 // scenario in a headless window against the daemon commander-wui's runner
-// started (contract/run.ts), as the runner calls it:
+// started (contract/run, TestContract), as the runner calls it:
 //
 //	go test -count=1 -run TestScenarios ./contract/...
 //
@@ -57,7 +57,7 @@ var NotApplicable = map[string]string{
 
 // Waiting are the contract's items the desktop lacks while it waits on a
 // goframework gap (commander/goframework-gaps.md), by the gap's number:
-// the contract's runner (commander-wui/contract/run.ts) fails on an item
+// the contract's runner (commander-wui/contract/run, TestContract) fails on an item
 // missing that is not here, and TestCoverage on one here that the desktop
 // has or the contract no longer holds to it.
 var Waiting = map[string]int{}

@@ -44,11 +44,11 @@ commander-wui beside this repository). The scenarios run from
 commander-wui, headless, against a daemon on a sample home of their own:
 
 ```sh
-cd ../commander-wui && node contract/run.ts --ui web,desktop [--only tabs,search] [--port 50341]
+cd ../commander-wui && contract/run -ui web,desktop [-only tabs,search] [-port 50341]
 ```
 
 The dialogs' pass runs after the scenarios (not with `--only`); by hand,
-against a session `node contract/run.ts start` made, its frames into a
+against a session `contract/run -hold` made, its frames into a
 folder:
 
 ```sh

@@ -29,8 +29,8 @@ import (
 // right), each one's layout read from its widgets and compared with the
 // contract's (CheckLayout), a frame of it written. TestScenarios runs it
 // after the scenarios (a dialog laid out otherwise is missing from the
-// coverage, as "layout:<dialog>"); by hand, against a session `node
-// contract/run.ts start` made:
+// coverage, as "layout:<dialog>"); by hand, against a session
+// `contract/run -hold` made:
 //
 //	CONTRACT_SESSION=<work>/session.json CONTRACT_FRAMES=<folder> go test -count=1 -run TestDialogs -v ./contract/...
 //
@@ -50,7 +50,7 @@ type shot struct {
 func TestDialogs(t *testing.T) {
 	file := os.Getenv("CONTRACT_SESSION")
 	if file == "" {
-		t.Skip("CONTRACT_SESSION names no session (commander-wui's contract/run.ts start makes one)")
+		t.Skip("CONTRACT_SESSION names no session (commander-wui's contract/run -hold makes one)")
 	}
 	t.Setenv(platform.EnvTray, "fake")
 	t.Setenv(platform.EnvNotify, "fake")

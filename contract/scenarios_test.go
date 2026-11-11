@@ -34,7 +34,7 @@ import (
 	_ "goframework.io/app-spec/protocol/transport/websocket"
 )
 
-// The desktop's scenario driver: commander-wui's runner (contract/run.ts)
+// The desktop's scenario driver: commander-wui's runner (contract/run, TestContract)
 // calls it with the session it started (CONTRACT_SESSION: the daemon on
 // the sample home, the reset to run before each scenario) and the
 // results file to write (CONTRACT_RESULTS). Each scenario runs in a fresh
@@ -44,7 +44,7 @@ import (
 // read from the window's widgets (found by the contract's IDs), the
 // workspace from the daemon's mirror, the files from the disk.
 //
-// By hand, against a session `node contract/run.ts start` made:
+// By hand, against a session `contract/run -hold` made:
 //
 //	CONTRACT_SESSION=<work>/session.json CONTRACT_RESULTS=out.json go test -count=1 -run TestScenarios -v ./contract/...
 
@@ -92,7 +92,7 @@ var errSkip = errors.New("not the desktop's")
 func TestScenarios(t *testing.T) {
 	file := os.Getenv("CONTRACT_SESSION")
 	if file == "" {
-		t.Skip("CONTRACT_SESSION names no session (commander-wui's contract/run.ts starts one and runs this)")
+		t.Skip("CONTRACT_SESSION names no session (commander-wui's contract/run starts one and runs this)")
 	}
 	t.Setenv(platform.EnvTray, "fake")
 	t.Setenv(platform.EnvNotify, "fake")
