@@ -35,13 +35,15 @@ import (
 	_ "goframework.io/app-spec/protocol/transport/websocket"
 )
 
-// Version is commander-gui's.
-const Version = "0.1.0-dev"
+// Version is commander-gui's; a release may set it with
+// -ldflags "-X main.Version=...".
+var Version = "0.0.1"
 
 type flags struct {
 	Daemon   string `flagName:"daemon" flagDescription:"commanderd's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
 	Tray     bool   `flagName:"tray" flagDescription:"Start in the tray, without the window"`
 	Headless bool   `flagName:"headless" flagDescription:"Paint the window offscreen, write commander-gui.png into the current folder and exit"`
+	Version  bool   `flagName:"version" flagDescription:"Print the version and exit"`
 }
 
 func main() {
@@ -66,6 +68,10 @@ func command() (*cliflags.Command, error) {
 }
 
 func run(given *flags) error {
+	if given.Version {
+		fmt.Println("commander-gui", Version)
+		return nil
+	}
 	address := given.Daemon
 	if address == "" {
 		places, err := disk.UserPlaces("commander")

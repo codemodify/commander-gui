@@ -56,8 +56,10 @@ CONTRACT_SESSION=<work>/session.json CONTRACT_FRAMES=<folder> go test -count=1 -
 ```
 
 # building
-Until goframework v0.0.5 is published, against the workspace at
-`~/go/src/goframework.io`, with commander beside this repository:
+During development, against the local goframework workspace at
+`~/go/src/goframework.io` (go.work), with commander beside this
+repository; a release builds against the published goframework
+(`GOWORK=off`):
 
 ```sh
 python3 ~/go/src/goframework.io/tools/app-workspace.py .   # writes go.work (ignored by git)
