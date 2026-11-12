@@ -21,7 +21,7 @@ func (failing) Invoke(context.Context, string, any, any) error {
 	return errors.New("not connected")
 }
 
-// R114: the window starts commanderd through ensure (replaced here: no
+// R115: the window starts commanderd through ensure (replaced here: no
 // daemon is started, no service manager reached), says "Starting
 // commanderd…" while it does, says why when it cannot, in the window, with
 // Retry, and starts the connection once it runs, once.

@@ -79,7 +79,7 @@ var Extras = map[string]string{
 	"row Sync jobs…":     "approved: the system tray's menu: the Sync Jobs",
 	"row Stop daemon":    "approved: the system tray's menu: stops the daemon",
 	"row Quit":           "approved: the system tray's menu: quits (F12's question, the contract's quit dialog)",
-	// goframework R114, 2026-11-12: the window starts commanderd itself
+	// goframework R115, 2026-11-12: the window starts commanderd itself
 	"button Retry": "to confirm with the owner: the bar under the header when commanderd could not be started (not found, ended at once) tries again; the web UI says the same on its page (daemon.js) and its server tries again by itself",
 }
 

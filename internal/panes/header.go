@@ -25,7 +25,7 @@ type bars struct {
 	connection, jobs, syncs *widgets.StatusDot
 	opsQ                    *widgets.Button // F9, "Ops Q (n)" while n jobs wait in the queue
 	// daemon is the bar under the header saying commanderd is starting, or
-	// why it could not be started, with Retry (goframework R114: the
+	// why it could not be started, with Retry (goframework R115: the
 	// window starts commanderd when it is not running); hidden otherwise.
 	daemon      *widgets.Box
 	daemonNote  *widgets.Label

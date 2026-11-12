@@ -83,7 +83,7 @@ func run(given *flags) error {
 		address = "unix://" + filepath.ToSlash(filepath.Join(places.Runtime, "commanderd.sock"))
 	}
 	// commanderd's own socket: started when it is not running (goframework
-	// R114); an address given is dialled as it is
+	// R115); an address given is dialled as it is
 	startsDaemon := given.Daemon == ""
 	// the socket needs no token (only the user reaches it); a WebSocket,
 	// which every user of the machine reaches, the one the user's programs
@@ -171,7 +171,7 @@ func run(given *flags) error {
 // replace it, so that none starts a daemon or reaches a service manager.
 var ensureDaemon = ensure.Daemon
 
-// startDaemon makes sure commanderd runs (goframework R114: the user's
+// startDaemon makes sure commanderd runs (goframework R115: the user's
 // service, else the commanderd next to this program or on PATH, its output
 // in commander's log folder), off the UI goroutine, saying so in the
 // window, then starts the connection; failing, the window says why, with
