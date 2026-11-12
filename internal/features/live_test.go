@@ -31,7 +31,8 @@ import (
 
 // The live tests drive the features against a running commanderd
 // (COMMANDER_DEV=ws://127.0.0.1:51100/clients, its sample home in
-// COMMANDER_HOME), in a headless window whose content stands in for the
+// COMMANDER_HOME, its commanderd.token's token in COMMANDER_TOKEN), in a
+// headless window whose content stands in for the
 // panes: two columns, each a stack of a placeholder, a terminal host and
 // a viewer host. Frames go to COMMANDER_SHOTS when it is set.
 
@@ -58,7 +59,7 @@ func newLive(t *testing.T) *live {
 	ctx, quit := context.WithCancel(context.Background())
 	application := ui.New(ui.Options{Headless: true, AppID: "commander"})
 	var a *app.App
-	connection, err := client.New(client.Options{Address: address, Name: "desktop-test", Version: "0", Token: "none", Reconnect: true,
+	connection, err := client.New(client.Options{Address: address, Name: "desktop-test", Version: "0", Token: os.Getenv("COMMANDER_TOKEN"), Reconnect: true,
 		Connected: func(ctx context.Context, _ *client.Connection) {
 			application.Post(func() { a.SetConnected(true) })
 			a.Mirror.Follow(ctx)

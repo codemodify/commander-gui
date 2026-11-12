@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/codemodify/commander-gui/internal/app"
@@ -25,6 +26,7 @@ import (
 	api "github.com/codemodify/commander/commanderapi"
 	client "goframework.io/app-plugin/client"
 	"goframework.io/app-spec/protocol"
+	"goframework.io/app-spec/protocol/transport"
 	"goframework.io/cliflags"
 	ui "goframework.io/desktop-ui"
 	_ "goframework.io/desktop-ui-platform-all"
@@ -41,6 +43,7 @@ var Version = "0.0.1"
 
 type flags struct {
 	Daemon   string `flagName:"daemon" flagDescription:"commanderd's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
+	Token    string `flagName:"token" flagDescription:"the token commanderd admits a ws:// client by; by default the one in commanderd.token in the user's runtime folder"`
 	Tray     bool   `flagName:"tray" flagDescription:"Start in the tray, without the window"`
 	Headless bool   `flagName:"headless" flagDescription:"Paint the window offscreen, write commander-gui.png into the current folder and exit"`
 }
@@ -68,13 +71,22 @@ func command() (*cliflags.Command, error) {
 }
 
 func run(given *flags) error {
+	places, err := disk.UserPlaces("commander")
+	if err != nil {
+		return err
+	}
 	address := given.Daemon
 	if address == "" {
-		places, err := disk.UserPlaces("commander")
-		if err != nil {
+		address = "unix://" + filepath.ToSlash(filepath.Join(places.Runtime, "commanderd.sock"))
+	}
+	// the socket needs no token (only the user reaches it); a WebSocket,
+	// which every user of the machine reaches, the one the user's programs
+	// share (commanderd.token), unless one is given
+	token := given.Token
+	if token == "" && (strings.HasPrefix(address, "ws://") || strings.HasPrefix(address, "wss://")) {
+		if token, err = transport.TokenFile(filepath.Join(places.Runtime, "commanderd.token")); err != nil {
 			return err
 		}
-		address = "unix://" + filepath.ToSlash(filepath.Join(places.Runtime, "commanderd.sock"))
 	}
 	ctx, quit := context.WithCancel(context.Background())
 	defer quit()
@@ -84,7 +96,7 @@ func run(given *flags) error {
 	// and their calls fail with client.ErrNotConnected until it connects,
 	// and again between connections (R31)
 	var a *app.App
-	connection, err := newConnection(address,
+	connection, err := newConnection(address, token,
 		func(ctx context.Context) {
 			a.UI.Post(func() { a.SetConnected(true) })
 			a.Mirror.Follow(ctx)
@@ -144,13 +156,14 @@ func run(given *flags) error {
 	return err
 }
 
-// newConnection makes the connection to commanderd at address, without
+// newConnection makes the connection to commanderd at address (with token,
+// for a WebSocket; "" for the socket), without
 // dialling (Start dials, and again whenever a connection ends): connected
 // runs at each connection, until its ctx ends with it; progress hears the
 // jobs' progress.
-func newConnection(address string, connected func(ctx context.Context), progress func([]api.JobProgress)) (*client.Connection, error) {
+func newConnection(address, token string, connected func(ctx context.Context), progress func([]api.JobProgress)) (*client.Connection, error) {
 	return client.New(client.Options{
-		Address: address, Name: "desktop", Version: Version, Reconnect: true,
+		Address: address, Name: "desktop", Version: Version, Token: token, Reconnect: true,
 		Connected: func(ctx context.Context, _ *client.Connection) { connected(ctx) },
 	}, client.OnEvent(api.ProgressEvent, func(_ context.Context, jobs []api.JobProgress) { progress(jobs) }))
 }

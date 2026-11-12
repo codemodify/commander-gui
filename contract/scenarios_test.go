@@ -240,7 +240,7 @@ func (thisRef *driver) start() error {
 	}
 	var a *app.App
 	connection, err := client.New(client.Options{
-		Address: address, Name: "desktop", Version: "contract", Token: "none", Reconnect: true,
+		Address: address, Name: "desktop", Version: "contract", Reconnect: true, // the socket: no token (a wrong one is refused there too)
 		Connected: func(ctx context.Context, _ *client.Connection) {
 			application.Post(func() { a.SetConnected(true) })
 			_ = a.Mirror.Follow(ctx)

@@ -26,7 +26,8 @@ import (
 )
 
 // The panes driven headless against a live commanderd: set
-// COMMANDER_DAEMON (ws://127.0.0.1:51000/clients) and COMMANDER_SHOTS (a
+// COMMANDER_DAEMON (ws://127.0.0.1:51000/clients), COMMANDER_TOKEN (its
+// commanderd.token's token; none for a unix:// address) and COMMANDER_SHOTS (a
 // folder for the frames). Without them the test is skipped.
 
 type live struct {
@@ -57,7 +58,7 @@ func startLiveWith(t *testing.T, before func(a *app.App)) *live {
 	}
 	var a *app.App
 	connection, err := client.New(client.Options{
-		Address: address, Name: "desktop-test", Version: "test", Token: "none", Reconnect: true,
+		Address: address, Name: "desktop-test", Version: "test", Token: os.Getenv("COMMANDER_TOKEN"), Reconnect: true,
 		Connected: func(ctx context.Context, _ *client.Connection) {
 			a.UI.Post(func() { a.SetConnected(true) })
 			_ = a.Mirror.Follow(ctx)

@@ -70,7 +70,7 @@ func TestTheAPIsCallThroughTheConnectionOnceItIsMade(t *testing.T) {
 
 	connected := make(chan struct{}, 4)
 	progress := make(chan []api.JobProgress, 4)
-	connection, err := newConnection(address,
+	connection, err := newConnection(address, "",
 		func(ctx context.Context) { connected <- struct{}{}; <-ctx.Done() },
 		func(jobs []api.JobProgress) { progress <- jobs })
 	if err != nil {
@@ -112,7 +112,7 @@ func TestTheAPIsCallThroughTheConnectionOnceItIsMade(t *testing.T) {
 
 // A daemon address that does not parse fails at once, before any window.
 func TestABadAddressFailsAtOnce(t *testing.T) {
-	if _, err := newConnection("nowhere://x", func(context.Context) {}, func([]api.JobProgress) {}); err == nil {
+	if _, err := newConnection("nowhere://x", "", func(context.Context) {}, func([]api.JobProgress) {}); err == nil {
 		t.Error("no error")
 	}
 }
