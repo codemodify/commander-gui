@@ -43,7 +43,6 @@ type flags struct {
 	Daemon   string `flagName:"daemon" flagDescription:"commanderd's address: unix://… (its socket in the user's runtime folder by default) or ws://…"`
 	Tray     bool   `flagName:"tray" flagDescription:"Start in the tray, without the window"`
 	Headless bool   `flagName:"headless" flagDescription:"Paint the window offscreen, write commander-gui.png into the current folder and exit"`
-	Version  bool   `flagName:"version" flagDescription:"Print the version and exit"`
 }
 
 func main() {
@@ -60,6 +59,7 @@ func main() {
 func command() (*cliflags.Command, error) {
 	return &cliflags.Command{
 		Name:        "commander-gui",
+		Version:     Version, // --version (goframework R105)
 		Description: "commander's desktop renderer: commanderd's workspace in a window, and a tray icon",
 		Flags:       &flags{},
 		Examples:    []string{"commander-gui", "commander-gui --tray", "commander-gui --headless"},
@@ -68,10 +68,6 @@ func command() (*cliflags.Command, error) {
 }
 
 func run(given *flags) error {
-	if given.Version {
-		fmt.Println("commander-gui", Version)
-		return nil
-	}
 	address := given.Daemon
 	if address == "" {
 		places, err := disk.UserPlaces("commander")
