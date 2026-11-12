@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/codemodify/commander-gui/internal/app"
@@ -25,6 +26,8 @@ import (
 	"github.com/codemodify/commander-gui/internal/panes"
 	api "github.com/codemodify/commander/commanderapi"
 	client "goframework.io/app-plugin/client"
+	"goframework.io/app-plugin/client/ensure"
+	"goframework.io/app-plugin/client/ensure/userservice"
 	"goframework.io/app-spec/protocol"
 	"goframework.io/app-spec/protocol/transport"
 	"goframework.io/cliflags"
@@ -79,6 +82,9 @@ func run(given *flags) error {
 	if address == "" {
 		address = "unix://" + filepath.ToSlash(filepath.Join(places.Runtime, "commanderd.sock"))
 	}
+	// commanderd's own socket: started when it is not running (goframework
+	// R114); an address given is dialled as it is
+	startsDaemon := given.Daemon == ""
 	// the socket needs no token (only the user reaches it); a WebSocket,
 	// which every user of the machine reaches, the one the user's programs
 	// share (commanderd.token), unless one is given
@@ -121,7 +127,11 @@ func run(given *flags) error {
 	features.Init(a)
 	panes.Init(a)
 
-	connection.Start()
+	if startsDaemon {
+		startDaemon(ctx, a, places, address, connection.Start)
+	} else {
+		connection.Start()
+	}
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -129,6 +139,7 @@ func run(given *flags) error {
 			// a refusal before the first connection ends the dialling
 			if err := connection.Err(); err != nil && !errors.Is(err, context.Canceled) {
 				fmt.Fprintln(os.Stderr, "commander-gui: connecting to commanderd:", err)
+				a.UI.Post(func() { a.SetDaemon(app.Daemon{Note: "commanderd refused this window: " + err.Error(), Problem: true}) })
 			}
 		}
 	}()
@@ -154,6 +165,46 @@ func run(given *flags) error {
 	connection.Close() // its calls end, and with them the renderer's background work
 	a.Wait()
 	return err
+}
+
+// ensureDaemon starts commanderd when it is not running; the tests
+// replace it, so that none starts a daemon or reaches a service manager.
+var ensureDaemon = ensure.Daemon
+
+// startDaemon makes sure commanderd runs (goframework R114: the user's
+// service, else the commanderd next to this program or on PATH, its output
+// in commander's log folder), off the UI goroutine, saying so in the
+// window, then starts the connection; failing, the window says why, with
+// Retry.
+func startDaemon(ctx context.Context, a *app.App, places disk.Places, address string, start func()) {
+	var once sync.Once
+	var attempt func()
+	attempt = func() {
+		a.SetDaemon(app.Daemon{})
+		go func() {
+			_, err := ensureDaemon(ctx, ensure.Options{
+				Name: "commanderd", Address: address, Logs: places.Logs,
+				// the lock commander-wui takes too, starting it over ws://
+				Lock:    filepath.Join(places.Runtime, "commanderd.sock.start.lock"),
+				Service: userservice.Starter("commanderd"),
+				Starting: func(ensure.How) {
+					a.UI.Post(func() { a.SetDaemon(app.Daemon{Note: "Starting commanderd…"}) })
+				},
+			})
+			if ctx.Err() != nil {
+				return
+			}
+			a.UI.Post(func() {
+				if err != nil {
+					a.SetDaemon(app.Daemon{Note: err.Error(), Problem: true, Retry: attempt})
+					return
+				}
+				a.SetDaemon(app.Daemon{})
+				once.Do(start)
+			})
+		}()
+	}
+	a.UI.Post(attempt)
 }
 
 // newConnection makes the connection to commanderd at address (with token,

@@ -55,7 +55,8 @@ func Init(a *app.App) {
 	p.split.Ratio = 0.5
 	header := p.buildHeader()
 	footer := p.buildFooter()
-	content := widgets.NewColumn(header, split, footer).WithGap(0)
+	daemon := p.buildDaemonBar()
+	content := widgets.NewColumn(header, daemon, split, footer).WithGap(0)
 	content.AddFlex(split, 1)
 	p.root = newRoot(p, content)
 	p.followLook()
@@ -63,7 +64,12 @@ func Init(a *app.App) {
 	p.setHooks()
 
 	a.Mirror.Listen(func(changed *mirror.Changed) { p.changed(changed) })
+	a.OnDaemon(func(app.Daemon) {
+		p.renderDaemon()
+		p.renderBars()
+	})
 	a.OnConnection(func(connected bool) {
+		p.renderDaemon()
 		p.renderBars()
 		if connected {
 			p.loadInfo()

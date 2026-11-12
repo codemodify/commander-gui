@@ -213,6 +213,11 @@ type App struct {
 	// listeners hear it change.
 	Connected    bool
 	onConnection []func(bool)
+	// Daemon is what the window says of commanderd before it is reached
+	// (starting it, or why it could not be started); OnDaemon listeners
+	// hear it change.
+	Daemon   Daemon
+	onDaemon []func(Daemon)
 
 	background sync.WaitGroup
 	ctx        context.Context
@@ -265,6 +270,29 @@ func (thisRef *App) SetConnected(connected bool) {
 	thisRef.Connected = connected
 	for _, listener := range thisRef.onConnection {
 		listener(connected)
+	}
+}
+
+// Daemon is what the window says of commanderd while it is not reached
+// for a reason other than dialling: Note is "Starting commanderd…", or why
+// it could not be started (Problem); Retry, when not nil, tries again.
+// All "" and nil: nothing to say ("Connecting…" then, until connected).
+type Daemon struct {
+	Note    string
+	Problem bool
+	Retry   func()
+}
+
+// OnDaemon calls listener whenever Daemon changes.
+func (thisRef *App) OnDaemon(listener func(Daemon)) {
+	thisRef.onDaemon = append(thisRef.onDaemon, listener)
+}
+
+// SetDaemon is main's: starting commanderd, or why it could not be.
+func (thisRef *App) SetDaemon(daemon Daemon) {
+	thisRef.Daemon = daemon
+	for _, listener := range thisRef.onDaemon {
+		listener(daemon)
 	}
 }
 

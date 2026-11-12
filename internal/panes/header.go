@@ -24,6 +24,45 @@ type bars struct {
 	stashLabel              *widgets.Label
 	connection, jobs, syncs *widgets.StatusDot
 	opsQ                    *widgets.Button // F9, "Ops Q (n)" while n jobs wait in the queue
+	// daemon is the bar under the header saying commanderd is starting, or
+	// why it could not be started, with Retry (goframework R114: the
+	// window starts commanderd when it is not running); hidden otherwise.
+	daemon      *widgets.Box
+	daemonNote  *widgets.Label
+	daemonRetry *widgets.Button
+}
+
+// buildDaemonBar makes the bar saying commanderd is starting, or why it
+// could not be started, hidden until main says so (app.SetDaemon).
+func (thisRef *panesUI) buildDaemonBar() widget.Component {
+	b := &thisRef.bars
+	b.daemonNote = widgets.NewLabel("")
+	b.daemonNote.Wrap = true
+	b.daemonRetry = widgets.NewButton("Retry", func() {
+		if retry := thisRef.a.Daemon.Retry; retry != nil {
+			retry()
+		}
+	})
+	content := widgets.NewRow(b.daemonNote, b.daemonRetry).WithGap(8).WithPadding(10, 6, 10, 6).WithAlign(layout.AlignCenter)
+	content.AddFlex(b.daemonNote, 1)
+	b.daemon = widgets.NewBox(widgets.BackgroundSurface, content).WithRules(style.EdgeBottom)
+	b.daemon.SetVisible(false)
+	return b.daemon
+}
+
+// renderDaemon shows what main says of commanderd.
+func (thisRef *panesUI) renderDaemon() {
+	b := &thisRef.bars
+	daemon := thisRef.a.Daemon
+	b.daemonNote.Text = daemon.Note
+	b.daemonNote.Tone = widgets.ToneNormal
+	if daemon.Problem {
+		b.daemonNote.Tone = widgets.ToneDanger
+	}
+	b.daemonRetry.SetVisible(daemon.Retry != nil)
+	b.daemon.SetVisible(daemon.Note != "" && !thisRef.a.Connected)
+	b.daemon.RequestLayout()
+	b.daemon.Invalidate()
 }
 
 func (thisRef *panesUI) buildHeader() widget.Component {
@@ -107,6 +146,8 @@ func (thisRef *panesUI) renderBars() {
 	b.stashLabel.Color = colors.fgDim
 	if a.Connected {
 		b.connection.Color, b.connection.Tip = colors.connected, "Connected"
+	} else if a.Daemon.Note != "" {
+		b.connection.Color, b.connection.Tip = colors.disconnected, a.Daemon.Note
 	} else {
 		b.connection.Color, b.connection.Tip = colors.disconnected, "Connecting…"
 	}
