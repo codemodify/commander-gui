@@ -515,7 +515,8 @@ func (thisRef *panesUI) renameTaken(place api.Place, name string, folder bool) {
 		})
 }
 
-// clone copies each entry beside itself ("report (2).pdf").
+// clone copies each entry beside itself as its clone (the daemon names
+// it: report-clone.txt, report-clone-01.txt when taken).
 func (thisRef *panesUI) clone(paneID string, items []*Item) {
 	pane := thisRef.panes[paneID]
 	if pane.readOnly() || len(items) == 0 {
