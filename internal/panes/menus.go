@@ -78,7 +78,7 @@ func (thisRef *panesUI) rowMenu(paneID string, row *Item, at paint2d.Point) {
 			disabled(uiid.Item("row.newTabHere", item("tab-new", "in new tab here", func() { thisRef.newTab(paneID, &place) })), !(one && row.Folder)),
 			disabled(uiid.Item("row.newTabThere", item("tab-new", "in new tab there", func() { thisRef.newTab(there, &place) })), !(one && row.Folder)),
 			disabled(uiid.Item("row.openWith", &widgets.MenuItem{Text: "open with", Icon: toolIcon("gear"), Submenu: thisRef.openWithRows(paneID, places, place, one)}), row.Folder),
-			disabled(uiid.Item("row.unpack", item("pack", "unpack", func() { thisRef.unpack(paneID, row) })), !archive),
+			disabled(uiid.Item("row.unpack", item("unpack", "unpack", func() { thisRef.unpack(paneID, row) })), !archive),
 			separator(),
 			uiid.Item("row.copyPath", item("copy", "copy path", func() { thisRef.copyText(paths()) })),
 		}

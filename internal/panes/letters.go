@@ -121,7 +121,7 @@ var letterMenus = []letterMenu{
 			}},
 		}},
 		{id: uiid.ID("commands.symlink"), letter: 'L', text: "sym-link", icon: "link", off: noTargets, run: func(c *letterContext) { c.p.symlink(c.id, c.targets()) }},
-		{id: uiid.ID("commands.unpack"), letter: 'U', text: "unpack", icon: "pack", off: func(c *letterContext) bool { return !c.archive },
+		{id: uiid.ID("commands.unpack"), letter: 'U', text: "unpack", icon: "unpack", off: func(c *letterContext) bool { return !c.archive },
 			run: func(c *letterContext) { c.p.unpack(c.id, c.pane.cursorItem()) }},
 		{id: uiid.ID("commands.openGroup"), letter: 'O', text: "open", icon: "gear", sub: []letterItem{
 			{id: uiid.ID("commands.openWith"), letter: 'W', text: "open with…", icon: "gear", off: func(c *letterContext) bool {
