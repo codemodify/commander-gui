@@ -9,16 +9,15 @@ import (
 )
 
 // The interface's text size (the owner, 2026-11-13; Settings' Text size,
-// Ctrl+= / Ctrl+- / Ctrl+0; model.TextSizeKey): the words the panes paint
-// themselves, the file lists' rows and header and the line under them,
-// at the size times textScale, the rows as much taller. The toolkit's own
-// words (the tabs, the path row, menus, dialogs, the status bar) are
-// desktop-ui's look's, which has no text size of its own yet: goframework
-// R188 (an application text scale every window and widget follows). The
-// terminals' size is the features' (terminals.go, desktop-ui-terminal's
-// View.SetFont).
+// Ctrl+= / Ctrl+- / Ctrl+0; model.TextSizeKey) is desktop-ui's application
+// text scale (goframework R188: the features call Application.SetTextScale,
+// features/settings.go): every window, menu, dialog, tab and the status bar
+// follow it through the look's faces. The words the panes paint in their
+// own monospaced face (the file lists' rows, header and line) take the
+// look's text scale here (style.TextScale), their rows as much taller.
+// The terminals' size is the features' (terminals.go, View.SetFont).
 
-// textScale is the interface's text size as a factor: 1 at 100%.
+// textScale is the look's text scale: 1 at the ordinary size.
 var textScale float32 = 1
 
 // textFont is font at size times textScale: the panes' own words.
@@ -26,14 +25,13 @@ func textFont(c widget.Component, size float32, bold bool) *style.Font {
 	return font(c, size*textScale, bold)
 }
 
-// followTextSize takes the workspace's text size: the lists measure their
-// columns and rows again and repaint.
+// followTextSize takes the look's text scale: the lists measure their
+// columns and rows again and repaint (followLook calls it).
 func (thisRef *panesUI) followTextSize() {
-	var settings map[string]string
-	if state := thisRef.a.Mirror.State(); state != nil {
-		settings = state.Settings
+	scale := style.TextScale(thisRef.a.UI.Look())
+	if scale <= 0 {
+		scale = 1
 	}
-	scale := model.TextScale(model.TextSizeOf(settings, model.TextSizeKey))
 	if scale == textScale {
 		return
 	}

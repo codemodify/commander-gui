@@ -16,6 +16,7 @@ import (
 	terminal "goframework.io/desktop-ui-terminal"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 	"goframework.io/graphics-paint2d"
 )
@@ -75,9 +76,11 @@ func (thisRef *features) initTerminals() {
 
 // fontSize is the terminals' text size, logical pixels, for
 // desktop-ui-terminal's View.SetFont: 0 (the look's size of text, the
-// view's own default) at 100%, else the look's times the terminal text
-// size setting (Settings' Terminal text size, Ctrl+Shift+= / - / 0;
-// model.TerminalTextSizeKey).
+// view's own default) at 100% with the look at its ordinary text size,
+// else the look's size of text at the ordinary text scale (the interface's
+// text size does not size the terminals: style.TextScale taken out) times
+// the terminal text size setting (Settings' Terminal text size,
+// Ctrl+Shift+= / - / 0; model.TerminalTextSizeKey).
 func (thisRef *terminals) fontSize() float32 {
 	a := thisRef.features.a
 	var settings map[string]string
@@ -85,15 +88,15 @@ func (thisRef *terminals) fontSize() float32 {
 		settings = state.Settings
 	}
 	size := model.TextSizeOf(settings, model.TerminalTextSizeKey)
-	if size == model.DefaultTextSize {
+	base, text := float32(13), float32(1)
+	if a.UI != nil {
+		if look := a.UI.Look(); look != nil && look.Metrics().FontSize >= 8 {
+			text = max(style.TextScale(look), 0.1)
+			base = look.Metrics().FontSize / max(a.UI.Scale(), 0.1) / text
+		}
+	}
+	if size == model.DefaultTextSize && text == 1 {
 		return 0
-	}
-	base := float32(13)
-	if a.UI == nil {
-		return base * model.TextScale(size)
-	}
-	if look := a.UI.Look(); look != nil && look.Metrics().FontSize >= 8 {
-		base = look.Metrics().FontSize / max(a.UI.Scale(), 0.1)
 	}
 	return base * model.TextScale(size)
 }

@@ -72,6 +72,9 @@ type settings struct {
 	// textSizes are the interface's and the terminals' text sizes
 	// (model.TextSizeKey, model.TerminalTextSizeKey)
 	textSizes [2]*widgets.ComboBox
+	// textScale is the text scale given to the application (0: the
+	// desktop's)
+	textScale float32
 	// framed is the title bar the window was given last (applyTitleBar)
 	framed      string
 	programs    []*widgets.ComboBox
@@ -94,6 +97,7 @@ func (thisRef *features) initSettings() {
 		}
 		if changed.Whole || changed.Settings {
 			s.applyTitleBar()
+			s.applyTextScale()
 		}
 		if s.dialog != nil && s.dialog.open && (changed.Whole || changed.Settings || changed.Theme) {
 			s.paint()
@@ -111,6 +115,28 @@ func (thisRef *settings) applyLook() {
 	}
 	current.Pack = pack
 	thisRef.features.a.UI.SetTheme(current)
+}
+
+// applyTextScale gives the application the workspace's text size, at once
+// (desktop-ui's Application.SetTextScale, goframework R188): every window,
+// menu and dialog, the panes' lists too (they follow the look). No setting
+// (100%, the default) follows the desktop's text scale.
+func (thisRef *settings) applyTextScale() {
+	application := thisRef.features.a.UI
+	if application == nil {
+		return
+	}
+	var scale float32
+	if value := thisRef.values()[model.TextSizeKey]; value != "" {
+		scale = model.TextScale(model.TextSize(value))
+	}
+	if scale == 1 {
+		scale = 0
+	}
+	if scale != thisRef.textScale {
+		thisRef.textScale = scale
+		application.SetTextScale(scale)
+	}
 }
 
 // applyTitleBar gives the window the frame the workspace's title bar
@@ -211,7 +237,7 @@ func (thisRef *settings) make() {
 		form.AddRow(label, row)
 		thisRef.textSizes[i] = combo
 	}
-	textSize(0, "Text size", model.TextSizeKey, "The file lists' text; menus and dialogs keep the theme's size for now",
+	textSize(0, "Text size", model.TextSizeKey, "Menus, the file lists, dialogs and the status bar (100%: as the desktop says)",
 		uiid.Named("settings.textSize", widgets.NewComboBox(model.TextSizeLabels(), 0, nil)),
 		func(on func()) widget.Component {
 			return uiid.Named("settings.textSizeReset", iconButton("refresh", "Reset the text size to the default", on))

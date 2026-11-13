@@ -11,6 +11,7 @@ import (
 	ui "goframework.io/desktop-ui"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
+	"goframework.io/desktop-ui/style"
 )
 
 // Settings' Text size and Terminal text size: 100% (default) shown with
@@ -90,8 +91,21 @@ func TestTheTextSizes(t *testing.T) {
 	until("the sizes shown", func() bool {
 		return s.textSizes[0].Items[s.textSizes[0].Selected] == "150%" && s.textSizes[1].Items[s.textSizes[1].Selected] == "130%"
 	})
-	base := application.Look().Metrics().FontSize / application.Scale()
+	// the application at 150% (goframework R188): its look's text, every
+	// window's; the terminals at 130% of the ordinary size, the
+	// interface's scale not theirs
+	if got := application.TextScale(); got != 1.5 {
+		t.Errorf("the application's text scale %v, want 1.5", got)
+	}
+	look := application.Look()
+	if got := style.TextScale(look); got != 1.5 {
+		t.Errorf("the look's text scale %v, want 1.5", got)
+	}
+	base := look.Metrics().FontSize / application.Scale() / 1.5
 	if got, want := f.terminals.fontSize(), base*1.3; got < want-0.01 || got > want+0.01 || f.terminals.size != got {
 		t.Errorf("the terminals' size %v (given %v), want %v", got, f.terminals.size, want)
 	}
+	// 100% again: the desktop's text scale (none here: 1)
+	workspace.updates <- api.Update{Version: 3, Changes: []api.Change{{Setting: &api.Setting{Key: model.TextSizeKey, Value: ""}}}}
+	until("the ordinary size", func() bool { return application.TextScale() == 1 })
 }

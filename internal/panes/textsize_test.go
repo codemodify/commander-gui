@@ -61,3 +61,22 @@ func TestTheListFollowsTheTextSize(t *testing.T) {
 		t.Errorf("the last column %v wide, then %v at 150%%", width, list.Columns[len(list.Columns)-1].MinWidth)
 	}
 }
+
+// The panes follow the application's text scale (goframework R188,
+// Application.SetTextScale, which the features call from Settings' Text
+// size): the lists' own words and rows with the look's.
+func TestThePanesFollowTheApplicationsTextScale(t *testing.T) {
+	application, _, p, _ := headless(t)
+	t.Cleanup(func() { textScale = 1 })
+	application.SetTextScale(1.5)
+	application.PumpOnce()
+	list := p.panes["left"].ui.list
+	if textScale != 1.5 || list.RowHeight != 30 {
+		t.Errorf("at 150%%: the panes' scale %v, the rows %v", textScale, list.RowHeight)
+	}
+	application.SetTextScale(0)
+	application.PumpOnce()
+	if textScale != 1 || list.RowHeight != listRow {
+		t.Errorf("back to the desktop's: the panes' scale %v, the rows %v", textScale, list.RowHeight)
+	}
+}
