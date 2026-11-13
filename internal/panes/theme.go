@@ -183,8 +183,8 @@ func invalidateAll(root widget.Component) {
 // mix is a of t and b of the rest (CSS color-mix).
 func mix(a, b paint2d.Color, t float32) paint2d.Color { return b.Lerp(a, t) }
 
-// fonts: the web renderer's list font is Mononoki at 13px; desktop-ui
-// bundles JetBrains Mono, the nearest.
+// fonts: the web renderer's list font is GoFramework Code at 13px; desktop-ui
+// draws mono text in the same face (desktop-ui/fonts/monospace).
 type faces struct {
 	scale float32
 	sizes map[[2]int]*style.Font
