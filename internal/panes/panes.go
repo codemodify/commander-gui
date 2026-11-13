@@ -166,7 +166,11 @@ func (thisRef *panesUI) loadInfo() {
 // changed follows the workspace.
 func (thisRef *panesUI) changed(changed *mirror.Changed) {
 	if changed.Whole {
+		// the archives' extensions and the kinds packed, fetched again at
+		// once (connected, or again): the row menu's pack and the commands'
+		// P are not dimmed for want of them
 		thisRef.archivesKnown = false
+		thisRef.withArchives(func([]string) {})
 	}
 	if changed.Whole || changed.ActivePane {
 		thisRef.pending = ""

@@ -1,11 +1,14 @@
 package panes
 
 import (
+	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
+	"github.com/codemodify/commander/pkg/mirror"
 )
 
 // The pack menu's kinds are the archive sources' writes, in their order, a
@@ -101,5 +104,29 @@ func TestComputingIsTheGauge(t *testing.T) {
 	}
 	if glyphOf(Computing.Icon) == nil {
 		t.Error("the gauge does not parse")
+	}
+}
+
+// The kinds packed are fetched as soon as the workspace comes whole (the
+// UI connected), not at the first menu: the row menu's pack and the
+// commands' P are not dimmed for want of them.
+func TestTheKindsPackedAreFetchedOnConnect(t *testing.T) {
+	application, _, p, _ := headless(t)
+	p.packs, p.archivesKnown = nil, false
+	asked := 0
+	p.a.Hooks.Sources = func(context.Context) ([]api.SourceDescription, error) {
+		asked++
+		return []api.SourceDescription{{Name: "fs-zip", Kind: "archive", Extensions: []string{".zip"}, Writes: []api.ArchiveFormat{{Extension: ".zip", Label: "Zip"}}}}, nil
+	}
+	p.changed(&mirror.Changed{Whole: true})
+	for range 200 {
+		if len(p.packs) > 0 {
+			break
+		}
+		application.PumpOnce()
+		time.Sleep(time.Millisecond)
+	}
+	if asked != 1 || len(p.packs) != 1 || p.packs[0].Extension != ".zip" || !p.archivesKnown {
+		t.Errorf("asked %d, the kinds %v, known %v", asked, p.packs, p.archivesKnown)
 	}
 }
