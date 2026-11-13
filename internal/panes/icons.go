@@ -1,7 +1,6 @@
 package panes
 
 import (
-	"bytes"
 	"sync"
 
 	"github.com/codemodify/commander/pkg/icons"
@@ -15,33 +14,24 @@ import (
 // in the colour of its place, and registered as toolkit icons for the
 // widgets that take one (the tabs, the menus).
 
-// glyph is a parsed icon: mask for one that wraps a PNG (pkg/icons' help
-// and target), drawn whole in the ink by its coverage; the others are
-// fill:currentColor, drawn with currentColor as the ink.
-type glyph struct {
-	picture *svg.Picture
-	mask    bool
-}
-
 var glyphs = struct {
 	sync.Mutex
-	byName map[string]glyph
-}{byName: map[string]glyph{}}
+	byName map[string]*svg.Picture
+}{byName: map[string]*svg.Picture{}}
 
-// glyphOf is an icon of pkg/icons, parsed on first use; a nil picture when
-// it cannot be drawn.
-func glyphOf(name string) glyph {
+// glyphOf is an icon of pkg/icons (fill:currentColor, drawn with
+// currentColor as the ink), parsed on first use; nil when it cannot be
+// drawn.
+func glyphOf(name string) *svg.Picture {
 	glyphs.Lock()
 	defer glyphs.Unlock()
 	if found, ok := glyphs.byName[name]; ok {
 		return found
 	}
-	var made glyph
+	var made *svg.Picture
 	func() {
 		defer func() { _ = recover() }() // icons.Read panics on a missing asset
-		source := icons.Read(name)
-		made.picture, _ = svg.Parse(source)
-		made.mask = bytes.Contains(source, []byte("<image"))
+		made, _ = svg.Parse(icons.Read(name))
 	}()
 	glyphs.byName[name] = made
 	return made
@@ -50,18 +40,14 @@ func glyphOf(name string) glyph {
 // drawIcon draws an icon of pkg/icons centred in box, size wide, in col.
 func drawIcon(ctx *paint2d.Context, name string, box paint2d.Rect, size float32, col paint2d.Color) {
 	found := glyphOf(name)
-	if found.picture == nil {
+	if found == nil {
 		return
 	}
 	x := box.Min.X + (box.Dx()-size)/2
 	y := box.Min.Y + (box.Dy()-size)/2
 	dst := paint2d.XYWH(float32(int(x+0.5)), float32(int(y+0.5)), size, size)
-	w, h := found.picture.Size()
-	if found.mask {
-		found.picture.DrawMask(ctx, paint2d.XYWH(0, 0, w, h), dst, col)
-		return
-	}
-	found.picture.DrawInk(ctx, paint2d.XYWH(0, 0, w, h), dst, col)
+	w, h := found.Size()
+	found.DrawInk(ctx, paint2d.XYWH(0, 0, w, h), dst, col)
 }
 
 var toolIcons = struct {

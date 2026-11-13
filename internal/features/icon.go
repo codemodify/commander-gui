@@ -1,7 +1,6 @@
 package features
 
 import (
-	"bytes"
 	"sync"
 
 	api "github.com/codemodify/commander/commanderapi"
@@ -36,11 +35,8 @@ func svgIcon(stem string, read func() []byte) style.ToolIcon {
 	if found, ok := iconIDs[stem]; ok {
 		return found
 	}
-	source := read()
-	// parsed once, drawn in every ink asked: currentColor is the ink; a PNG
-	// wrapped in SVG (pkg/icons' help and target) is drawn whole in it
-	picture, _ := svg.Parse(source)
-	mask := bytes.Contains(source, []byte("<image"))
+	// parsed once, drawn in every ink asked: currentColor is the ink
+	picture, _ := svg.Parse(read())
 	id, err := style.RegisterIcon(stem, func(ctx *paint2d.Context, b paint2d.Rect, col paint2d.Color) {
 		if picture == nil {
 			return
@@ -48,10 +44,6 @@ func svgIcon(stem string, read func() []byte) style.ToolIcon {
 		w, h := picture.Size()
 		side := min(b.Dx(), b.Dy())
 		dst := paint2d.XYWH(b.Min.X+(b.Dx()-side)/2, b.Min.Y+(b.Dy()-side)/2, side, side)
-		if mask {
-			picture.DrawMask(ctx, paint2d.XYWH(0, 0, w, h), dst, col)
-			return
-		}
 		picture.DrawInk(ctx, paint2d.XYWH(0, 0, w, h), dst, col)
 	})
 	if err != nil {

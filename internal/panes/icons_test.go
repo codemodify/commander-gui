@@ -6,18 +6,13 @@ import (
 	paint2d "goframework.io/graphics-paint2d"
 )
 
-// Every icon is parsed once and drawn in the ink of its place: a
-// fill:currentColor glyph and the two that wrap a PNG (help, target) alike;
-// sftp's letters, an SVG <text> (goframework #116), too.
+// Every icon is parsed once and drawn in the ink of its place: each is one
+// fill:currentColor path (help, target and sftp's letters too).
 func TestIconsDrawInTheInk(t *testing.T) {
 	for _, ink := range []paint2d.Color{paint2d.RGB(1, 0, 0), paint2d.RGB(0, 0, 1)} {
 		for _, name := range []string{"folder", "help", "target", "sftp"} {
-			found := glyphOf(name)
-			if found.picture == nil {
+			if glyphOf(name) == nil {
 				t.Fatalf("%s: not parsed", name)
-			}
-			if want := name == "help" || name == "target"; found.mask != want {
-				t.Errorf("%s: mask %v, want %v", name, found.mask, want)
 			}
 			img := paint2d.NewImage(44, 44)
 			drawIcon(paint2d.NewContext(img), name, paint2d.XYWH(0, 0, 44, 44), 44, ink)
@@ -44,7 +39,7 @@ func TestIconsDrawInTheInk(t *testing.T) {
 			}
 		}
 	}
-	if glyphOf("no-such-icon").picture != nil {
+	if glyphOf("no-such-icon") != nil {
 		t.Error("a missing icon parsed")
 	}
 }
