@@ -414,3 +414,43 @@ func TestThemeChoices(t *testing.T) {
 	command = SetTheme(DefaultTheme)
 	equal(t, *command.SetTheme, api.Theme{Renderer: api.DesktopRenderer, Theme: ""})
 }
+
+// A conflict's new choices answer as the daemon takes them; a folder onto
+// a folder is a folder's conflict ("Folder exists"); AutoName numbers a
+// name as the daemon's rename-auto does.
+func TestConflictsNewChoices(t *testing.T) {
+	for _, choice := range []string{RenameAuto, Merge, MergeAll, NewFolder, NewFolderAll} {
+		if answer, ok := ConflictAnswer("q", choice, ""); !ok || answer.Choice != choice || answer.Text != "" {
+			t.Errorf("%s: %+v %v", choice, answer, ok)
+		}
+	}
+	conflict := func(from, existing api.EntryKind) api.Question {
+		return api.Question{ID: "q", Kind: api.ConflictQuestion, Title: "The target holds this folder already",
+			Conflict: &api.Conflict{Path: "x", From: api.Entry{Name: "x", Kind: from}, Existing: api.Entry{Name: "x", Kind: existing}}}
+	}
+	if !FolderConflict(conflict(api.FolderKind, api.FolderKind)) || FolderConflict(conflict(api.FileKind, api.FileKind)) || FolderConflict(conflict(api.FolderKind, api.FileKind)) {
+		t.Error("FolderConflict")
+	}
+	if title := ViewOf(conflict(api.FolderKind, api.FolderKind)).Title; title != "Folder exists" {
+		t.Errorf("a folder's title: %q", title)
+	}
+	for _, c := range []struct {
+		name   string
+		folder bool
+		n      int
+		want   string
+	}{
+		{"report.txt", false, 1, "report-01.txt"},
+		{"a.tar.gz", false, 1, "a-01.tar.gz"},
+		{"A.TAR.ZST", false, 2, "A-02.TAR.ZST"},
+		{".bashrc", false, 1, ".bashrc-01"},
+		{".config.json", false, 1, ".config-01.json"},
+		{"README", false, 3, "README-03"},
+		{"photos.2024", true, 1, "photos.2024-01"},
+		{"report.txt", false, 100, "report-100.txt"},
+	} {
+		if got := AutoName(c.name, c.folder, c.n); got != c.want {
+			t.Errorf("AutoName(%q, %v, %d) = %q, want %q", c.name, c.folder, c.n, got, c.want)
+		}
+	}
+}

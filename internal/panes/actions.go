@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/codemodify/commander-gui/internal/app"
+	"github.com/codemodify/commander-gui/internal/card"
+	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
@@ -477,16 +479,40 @@ func (thisRef *panesUI) rename(paneID string, item *Item) {
 		thisRef.a.Go(func(ctx context.Context) error {
 			return thisRef.a.API.Files.Rename(ctx, api.RenameRequest{Place: place, Name: name})
 		}, func(err error) {
-			if err != nil {
+			switch {
+			case err != nil && nameTaken(err):
+				// a name taken: renamed to the next free numbered one, when
+				// the person says so (confirm.renameTaken)
+				thisRef.renameTaken(place, name, item.Folder)
+			case err != nil:
 				thisRef.failed("Rename", err)
-				return
-			}
-			if !item.Found {
+			case !item.Found:
 				pane.setCursor(name)
 				pane.revealCursor = true
 			}
 		})
 	})
+}
+
+// nameTaken tells a rename's error that says the name exists (the web's
+// /exist/i: the daemon's wording, across the protocol).
+func nameTaken(err error) bool {
+	return strings.Contains(strings.ToLower(err.Error()), "exist")
+}
+
+// renameTaken asks whether to rename to the next free numbered name, and
+// does (RenameRequest.Auto).
+func (thisRef *panesUI) renameTaken(place api.Place, name string, folder bool) {
+	card.ConfirmTitled(thisRef.root, `"`+name+`" is taken`,
+		"Rename to the next free numbered name instead ("+model.AutoName(name, folder, 1)+")?", func() {
+			thisRef.a.Go(func(ctx context.Context) error {
+				return thisRef.a.API.Files.Rename(ctx, api.RenameRequest{Place: place, Name: name, Auto: true})
+			}, func(err error) {
+				if err != nil {
+					thisRef.failed("Rename", err)
+				}
+			})
+		})
 }
 
 // clone copies each entry beside itself ("report (2).pdf").

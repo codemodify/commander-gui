@@ -181,21 +181,42 @@ func (thisRef *questions) showConflict(question api.Question) {
 		}
 	}
 	rename.OnSubmit = func(string) { answer(model.Rename)() }
-	// the web's button bar: Overwrite all, Rename…, Skip, Skip all at the
-	// left; Cancel, then Overwrite (the default) at the right
+	// the web's button bar: for a file Overwrite all, Rename, Rename auto,
+	// for a folder Merge, Merge all, New folder, New folder all; then Skip,
+	// Skip all at the left; Cancel, then Overwrite (a file's default) at the
+	// right; a folder's has the focus on Merge, as the web's (the owner,
+	// 2026-11-13), no button drawn as the default
+	folder := model.FolderConflict(question)
 	overwrite := uiid.Named("overwrite.overwrite", card.Button("", "Overwrite", true, answer(model.Overwrite)))
+	merge := uiid.Named("overwrite.merge", card.Button("", "Merge", false, answer(model.Merge)))
+	var left []widget.Component
+	if folder {
+		left = append(left, merge,
+			uiid.Named("overwrite.mergeAll", card.Button("", "Merge all", false, answer(model.MergeAll))),
+			uiid.Named("overwrite.newFolder", card.Button("", "New folder", false, answer(model.NewFolder))),
+			uiid.Named("overwrite.newFolderAll", card.Button("", "New folder all", false, answer(model.NewFolderAll))))
+	} else {
+		left = append(left,
+			uiid.Named("overwrite.overwriteAll", card.Button("", "Overwrite all", false, answer(model.OverwriteAll))),
+			uiid.Named("overwrite.rename", card.Button("", "Rename", false, answer(model.Rename))),
+			uiid.Named("overwrite.renameAuto", card.Button("", "Rename auto", false, answer(model.RenameAuto))))
+	}
+	left = append(left,
+		uiid.Named("overwrite.skip", card.Button("", "Skip", false, answer(model.Skip))),
+		uiid.Named("overwrite.skipAll", card.Button("", "Skip all", false, answer(model.SkipAll))))
 	items := []widget.Component{body, renaming}
 	if extra := linkAndCode(thisRef.features, view); extra != nil {
 		items = append(items, extra)
 	}
 	d := thisRef.features.newDialog(uiid.ID("overwrite"), view.Title, true, 520, items...)
 	d.card.SetMaxWidth(card.Words)
-	d.foot([]widget.Component{
-		uiid.Named("overwrite.overwriteAll", card.Button("", "Overwrite all", false, answer(model.OverwriteAll))),
-		uiid.Named("overwrite.rename", card.Button("", "Rename…", false, answer(model.Rename))),
-		uiid.Named("overwrite.skip", card.Button("", "Skip", false, answer(model.Skip))),
-		uiid.Named("overwrite.skipAll", card.Button("", "Skip all", false, answer(model.SkipAll))),
-	}, uiid.Named("overwrite.cancel", card.Button("", "Cancel", false, answer(model.Cancel))), overwrite)
+	cancel := uiid.Named("overwrite.cancel", card.Button("", "Cancel", false, answer(model.Cancel)))
+	if folder {
+		d.foot(left, cancel)
+		thisRef.present(question, d, merge)
+		return
+	}
+	d.foot(left, cancel, overwrite)
 	thisRef.present(question, d, overwrite)
 }
 

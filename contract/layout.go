@@ -100,6 +100,16 @@ func (thisRef *Contract) Dialog(id string) (Thing, bool) {
 	return Thing{}, false
 }
 
+// buttonShows is the condition a button shows under in the contract ("" always).
+func (thisRef *Contract) buttonShows(id string) string {
+	for _, button := range thisRef.Buttons {
+		if button.ID == id {
+			return button.Shows
+		}
+	}
+	return ""
+}
+
 // buttonText is a button's own words in the contract ("" for an icon's).
 func (thisRef *Contract) buttonText(id string) string {
 	for _, button := range thisRef.Buttons {
@@ -198,7 +208,21 @@ func (thisRef *Contract) CheckLayout(id, prompt string, got card.Layout) []strin
 	}
 	// the body's buttons' words, the lists' rows
 	thisRef.checkParts(want.Items, got.Items, &wrong)
-	// the button bar
+	// the button bar: a button the contract shows under a condition
+	// (overwrite's fileConflict, folderConflict) that the dialog leaves out
+	// is not looked for
+	shown := map[string]bool{}
+	for _, part := range got.Footer {
+		shown[part.ID] = true
+	}
+	var wanted []Foot
+	for _, part := range want.Footer {
+		if part.Button != "" && !shown[part.Button] && thisRef.buttonShows(part.Button) != "" {
+			continue
+		}
+		wanted = append(wanted, part)
+	}
+	want.Footer = wanted
 	footer := describeFooter(got.Footer)
 	if len(got.Footer) != len(want.Footer) {
 		wrong = append(wrong, fmt.Sprintf("the button bar is %s, not %s", footer, describeWanted(want.Footer)))

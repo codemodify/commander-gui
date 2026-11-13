@@ -158,6 +158,15 @@ func Confirm(from widget.Component, text string, yes func()) *Card {
 	return c
 }
 
+// ConfirmTitled is Confirm with a title of its own (a prompt's: "\"a.txt\"
+// is taken").
+func ConfirmTitled(from widget.Component, title, text string, yes func()) *Card {
+	c := Confirm(from, text, yes)
+	c.Panel.Title = title
+	c.Panel.Invalidate()
+	return c
+}
+
 // Quit asks before the program ends (F12, the desktop's and the
 // terminal's own: the web has none): its question in the caption, no ×,
 // Cancel and Quit on the right; yes runs on Quit.

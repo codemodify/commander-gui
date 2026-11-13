@@ -117,4 +117,19 @@ func TestDialogsLaidOutAsTheWeb(t *testing.T) {
 	check("question-confirm", "question", "question.confirm", func() {
 		parts.ShowQuestion(api.Question{ID: "q2", Kind: api.ConfirmQuestion, Message: "Connect, and remember the key?"})
 	})
+	// a file's conflict: Overwrite all, Rename, Rename auto, Skip, Skip
+	// all; Cancel, Overwrite. A folder's: Merge, Merge all, New folder, New
+	// folder all, Skip, Skip all; Cancel (fileConflict, folderConflict)
+	check("overwrite-file", "overwrite", "overwrite.conflict", func() {
+		parts.ShowConflict(conflictOf("q3", api.FileKind, "The target holds this already"))
+	})
+	check("overwrite-folder", "overwrite", "", func() {
+		parts.ShowConflict(conflictOf("q4", api.FolderKind, "The target holds this folder already"))
+	})
+}
+
+// conflictOf is a conflict question over two entries of a kind.
+func conflictOf(id string, kind api.EntryKind, title string) api.Question {
+	return api.Question{ID: id, Kind: api.ConflictQuestion, Title: title, Conflict: &api.Conflict{Path: "photos",
+		From: api.Entry{Name: "photos", Kind: kind}, Existing: api.Entry{Name: "photos", Kind: kind}}}
 }

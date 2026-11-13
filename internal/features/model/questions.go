@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"strings"
 
 	api "github.com/codemodify/commander/commanderapi"
@@ -68,8 +69,11 @@ func ViewOf(question api.Question) QuestionView {
 			message = "\n\n" + question.Message
 		}
 		title := question.Title
-		if title == "" || title == "The target holds this already" {
+		switch {
+		case title == "" || title == "The target holds this already":
 			title = "Overwrite?"
+		case title == "The target holds this folder already":
+			title = "Folder exists"
 		}
 		return QuestionView{
 			Dialog: ConflictDialog, Title: title, Body: ConflictText(*question.Conflict) + message,
@@ -109,8 +113,49 @@ const (
 	Skip         = "skip"
 	SkipAll      = "skip-all"
 	Rename       = "rename"
+	RenameAuto   = "rename-auto"
 	Cancel       = "cancel"
+	// a folder onto a folder's
+	Merge        = "merge"
+	MergeAll     = "merge-all"
+	NewFolder    = "new-folder"
+	NewFolderAll = "new-folder-all"
 )
+
+// FolderConflict tells a folder's conflict (a folder onto a folder: merge
+// or a new folder) from a file's (the web's questions.ts folderConflict).
+func FolderConflict(question api.Question) bool {
+	return question.Conflict != nil && question.Conflict.From.Kind == api.FolderKind && question.Conflict.Existing.Kind == api.FolderKind
+}
+
+// compoundExtensions are the extensions AutoName keeps whole.
+var compoundExtensions = []string{".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tar.lz", ".tar.lz4", ".tar.lzma", ".tar.br", ".tar.z"}
+
+// AutoName is name numbered as the daemon's rename-auto names it (its
+// places.AutoName; the web's questions.ts autoName): report-01.txt,
+// a-01.tar.gz, .bashrc-01; a folder's whole name.
+func AutoName(name string, folder bool, number int) string {
+	stem, extension := name, ""
+	if !folder {
+		lower := strings.ToLower(name)
+		for _, compound := range compoundExtensions {
+			if strings.HasSuffix(lower, compound) && len(name) > len(compound) {
+				extension = name[len(name)-len(compound):]
+				break
+			}
+		}
+		if extension == "" {
+			if dot := strings.LastIndex(name, "."); dot >= 0 {
+				extension = name[dot:]
+			}
+		}
+		stem = name[:len(name)-len(extension)]
+		if stem == "" || stem == "." {
+			stem, extension = name, ""
+		}
+	}
+	return fmt.Sprintf("%s-%02d%s", stem, number, extension)
+}
 
 // ConflictAnswer answers a conflict; a rename carries the new name (false
 // when it has none yet).

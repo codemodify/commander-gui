@@ -25,3 +25,7 @@ func (thisRef Parts) ShowUpload(places []api.Place) {
 // ShowQuestion shows a question in the question dialog, as one the
 // workspace asks.
 func (thisRef Parts) ShowQuestion(question api.Question) { thisRef.f.questions.showAsk(question) }
+
+// ShowConflict shows a conflict in the overwrite dialog, as one the
+// workspace asks.
+func (thisRef Parts) ShowConflict(question api.Question) { thisRef.f.questions.showConflict(question) }
