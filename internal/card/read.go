@@ -155,7 +155,9 @@ func words(c widget.Component) string {
 
 // footer reads a button bar: the parts before its stretch sit at the
 // left, those after at the right (a bar with no stretch: all at the
-// right); words next to each other, a link among them, are one part.
+// right); words next to each other in one of the bar's parts, a link
+// among them, are one part ("daemon's config ~/.config/commander" and
+// "powered by Web 9.0" two).
 func footer(foot widget.Component) []Foot {
 	children := foot.Children()
 	side := "left"
@@ -169,11 +171,14 @@ func footer(foot widget.Component) []Foot {
 		side = "right"
 	}
 	var out []Foot
+	part, lastPart := 0, -1 // the bar's child being read, and the last words'
 	words := func(text, link string) {
 		if text == "" {
 			return
 		}
-		if n := len(out); n > 0 && out[n-1].ID == "" && out[n-1].Side == side && out[n-1].Text != "" {
+		same := lastPart == part
+		lastPart = part
+		if n := len(out); same && n > 0 && out[n-1].ID == "" && out[n-1].Side == side && out[n-1].Text != "" {
 			out[n-1].Text += " " + text
 			if link != "" {
 				out[n-1].Link = link
@@ -202,7 +207,8 @@ func footer(foot widget.Component) []Foot {
 			}
 		}
 	}
-	for _, child := range children {
+	for index, child := range children {
+		part = index
 		walk(child)
 	}
 	return out

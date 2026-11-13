@@ -61,6 +61,11 @@ type Item struct {
 	Items       []Item   `json:"items"`
 	Shows       string   `json:"shows"`
 	Dimmed      []string `json:"dimmed"`
+	// Groups are a list's headings, a kind each, in order.
+	Groups []struct {
+		Kind  string `json:"kind"`
+		Title string `json:"title"`
+	} `json:"groups"`
 }
 
 // Foot is a button bar's part: a button, or words with a link in them.
@@ -207,7 +212,8 @@ func (thisRef *Contract) CheckLayout(id, prompt string, got card.Layout) []strin
 		}
 		switch {
 		case part.Text != "":
-			if have.Text == "" || !template(part.Text).MatchString(have.Text) || have.Link != part.Link {
+			// "…" in a bar's words is what the code fills in (a folder)
+			if have.Text == "" || !template(strings.ReplaceAll(part.Text, "…", "{…}")).MatchString(have.Text) || have.Link != part.Link {
 				wrong = append(wrong, fmt.Sprintf("the button bar's part %d is %s, not the words %q with the link %s", index+1, describeFoot(have), part.Text, part.Link))
 			}
 		case have.ID != part.Button || !template(label).MatchString(have.Label):

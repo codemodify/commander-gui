@@ -64,9 +64,11 @@ func (thisRef program) listKey() string { return thisRef.setting + ".list" }
 type settings struct {
 	features *features
 	dialog   *dialog
-	theme    *widgets.ComboBox
-	themes   []model.ThemeChoice
-	titleBar *widgets.ComboBox
+	// configFolder and dataFolder are the daemon's folders, in the footer.
+	configFolder, dataFolder *widgets.LinkButton
+	theme                    *widgets.ComboBox
+	themes                   []model.ThemeChoice
+	titleBar                 *widgets.ComboBox
 	// framed is the title bar the window was given last (applyTitleBar)
 	framed      string
 	programs    []*widgets.ComboBox
@@ -277,12 +279,23 @@ func (thisRef *settings) make() {
 	// as the default) at the right; not the default (goframework #124):
 	// the web's settings are no form, Return in a field closes nothing
 	poweredBy := uiid.Named("settings.web90", f.linkTo("Web 9.0", model.PoweredBy))
+	// the daemon's folders, on its machine: each opens in a new tab (its
+	// URI is the link's tooltip, the contract's title, never opened)
+	thisRef.configFolder = uiid.Named("settings.configFolder", widgets.NewLinkButton("…", "The daemon's configuration folder, on its machine: open it in a new tab"))
+	thisRef.dataFolder = uiid.Named("settings.dataFolder", widgets.NewLinkButton("…", "The daemon's data folder, on its machine: open it in a new tab"))
+	for _, link := range []*widgets.LinkButton{thisRef.configFolder, thisRef.dataFolder} {
+		link.OnOpen = func(string) {}
+	}
 	closeButton := uiid.Named("settings.close", card.Button("", "Close", true, func() { thisRef.dialog.close() }))
 	closeButton.SetDefault(false)
 	thisRef.dialog = f.newDialog(uiid.ID("settings"), "Settings", true, 640, page...)
 	thisRef.dialog.overlay.InitialFocus = thisRef.theme
 	thisRef.dialog.card.SetMaxWidth(880)
-	thisRef.dialog.foot([]widget.Component{widgets.NewRow(dim("powered by"), poweredBy).WithGap(4).WithAlign(layout.AlignCenter)}, closeButton)
+	thisRef.dialog.foot([]widget.Component{
+		widgets.NewRow(dim("daemon's config"), thisRef.configFolder).WithGap(4).WithAlign(layout.AlignCenter),
+		widgets.NewRow(dim("daemon's data"), thisRef.dataFolder).WithGap(4).WithAlign(layout.AlignCenter),
+		widgets.NewRow(dim("powered by"), poweredBy).WithGap(4).WithAlign(layout.AlignCenter),
+	}, closeButton)
 }
 
 // show is ShowSettings.
@@ -292,6 +305,7 @@ func (thisRef *settings) show() {
 	}
 	thisRef.paint()
 	thisRef.paintSources()
+	thisRef.paintFolders()
 	thisRef.dialog.show()
 }
 
@@ -437,32 +451,94 @@ func (thisRef *settings) paintSources() {
 		case len(sources) == 0:
 			thisRef.sources.Add(dim("(no sources)"))
 		}
-		for _, source := range sources {
-			mark := sourceIcon(source)
-			if source.Icon == "" {
-				switch source.Kind {
-				case "disk":
-					mark = icon("disks")
-				case "archive":
-					mark = icon("pack")
-				}
+		for _, group := range model.PluginGroups(sources) {
+			heading := widgets.NewLabel(group.Title)
+			heading.Bold = true
+			heading.Tone = widgets.ToneMuted
+			thisRef.sources.Add(heading)
+			for _, source := range group.Sources {
+				thisRef.sources.Add(sourceRow(source))
 			}
-			title := widgets.NewIconLabel(mark, strings.ToUpper(source.Kind)+" · "+source.Title)
-			title.Bold = true
-			extensions := strings.Join(source.Extensions, ", ")
-			if extensions == "" {
-				extensions = "—"
-			}
-			name := source.Name
-			if source.ReadOnly {
-				name += " (read-only)"
-			}
-			row := widgets.NewRow(widgets.NewWidthBox(200, title), widgets.NewWidthBox(200, dim(model.Shorten(extensions, 32))), dim(name)).
-				WithGap(8).WithAlign(layout.AlignCenter)
-			thisRef.sources.Add(row)
 		}
 		relayout(thisRef.sources)
 	})
+}
+
+// sourceRow is a source's row in Settings' plugins: its mark, KIND ·
+// title, its extensions, its name.
+func sourceRow(source api.SourceDescription) widget.Component {
+	mark := sourceIcon(source)
+	if source.Icon == "" {
+		switch source.Kind {
+		case "disk":
+			mark = icon("disks")
+		case "archive":
+			mark = icon("pack")
+		}
+	}
+	title := widgets.NewIconLabel(mark, strings.ToUpper(source.Kind)+" · "+source.Title)
+	title.Bold = true
+	extensions := strings.Join(source.Extensions, ", ")
+	if extensions == "" {
+		extensions = "—"
+	}
+	name := source.Name
+	if source.ReadOnly {
+		name += " (read-only)"
+	}
+	return widgets.NewRow(widgets.NewWidthBox(200, title), widgets.NewWidthBox(200, dim(model.Shorten(extensions, 32))), dim(name)).
+		WithGap(8).WithAlign(layout.AlignCenter)
+}
+
+// paintFolders shows the daemon's folders (Daemon.Info's config and data),
+// written from its home's "~"; one the daemon gives not is "—", dimmed.
+func (thisRef *settings) paintFolders() {
+	f := thisRef.features
+	var info api.DaemonInfo
+	f.a.Go(func(ctx context.Context) error {
+		var err error
+		info, err = f.a.API.Daemon.Info(ctx)
+		return err
+	}, func(err error) {
+		thisRef.showFolders(info, err == nil)
+	})
+}
+
+// showFolders paints the folder links from info (none when not known).
+func (thisRef *settings) showFolders(info api.DaemonInfo, known bool) {
+	for _, one := range []struct {
+		link  *widgets.LinkButton
+		place api.Place
+	}{{thisRef.configFolder, info.Config}, {thisRef.dataFolder, info.Data}} {
+		place := one.place
+		if !known || place.Path == "" {
+			one.link.Text = "—"
+			one.link.SetEnabled(false)
+			one.link.OnOpen = func(string) {}
+			continue
+		}
+		one.link.Text = model.TildePath(place.Path, info.Home.Path)
+		one.link.SetEnabled(true)
+		one.link.OnOpen = func(string) { thisRef.openFolder(place) }
+	}
+	relayout(thisRef.configFolder)
+}
+
+// openFolder opens a folder of the daemon in a new tab of the active pane,
+// and closes Settings.
+func (thisRef *settings) openFolder(place api.Place) {
+	f := thisRef.features
+	pane := api.LeftPane
+	if state := f.a.Mirror.State(); state != nil && state.ActivePane != "" {
+		pane = state.ActivePane
+	}
+	f.a.Apply(func(err error) {
+		if err != nil {
+			f.failed("Open the folder", err)
+			return
+		}
+		thisRef.dialog.close()
+	}, api.Command{OpenTab: &api.OpenTab{Pane: pane, Place: place, Index: -1, Activate: true}})
 }
 
 // SettingKeys are the settings the settings dialog shows and keeps, as
