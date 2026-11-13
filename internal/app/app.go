@@ -218,6 +218,9 @@ type App struct {
 	// hear it change.
 	Daemon   Daemon
 	onDaemon []func(Daemon)
+	// Local tells commanderd runs on this machine (LocalAddress): the SSH
+	// hosts offer "ext", a terminal on its desktop.
+	Local bool
 
 	background sync.WaitGroup
 	ctx        context.Context

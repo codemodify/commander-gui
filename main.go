@@ -115,6 +115,7 @@ func run(given *flags) error {
 	defer connection.Close()
 	apis, workspace := apisOf(connection)
 	a = app.New(ctx, application, apis, workspace)
+	a.Local = app.LocalAddress(address)
 	// the desktop's frame until the workspace says Settings' title bar
 	// (the features apply it as it comes, Window.SetDecorations)
 	window, err := application.NewWindow(app.WindowOptions())

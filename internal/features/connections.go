@@ -106,6 +106,18 @@ func (thisRef *connections) openNew(pane string, connection api.Connection) {
 	thisRef.open(pane, api.Place{Connection: connection.ID}, api.Command{SaveConnection: &api.SaveConnection{Connection: connection}})
 }
 
+// externalHost opens the desktop's terminal running ssh to host, detached.
+func (thisRef *connections) externalHost(host api.Host) {
+	f := thisRef.features
+	f.a.Go(func(ctx context.Context) error {
+		return f.a.API.Desktop.Launch(ctx, api.LaunchRequest{Kind: "ssh", Host: host.Alias})
+	}, func(err error) {
+		if err != nil {
+			f.failed("ssh "+host.Alias, err)
+		}
+	})
+}
+
 // openHost opens a terminal tab in pane running ssh to host.
 func (thisRef *connections) openHost(pane string, host api.Host) {
 	if open := thisRef.features.a.Hooks.OpenTerminal; open != nil {
@@ -235,9 +247,17 @@ func (thisRef *connections) hostItems(pane string, hosts []api.Host) []*widgets.
 		row := uiid.Item("connections.entry", widgets.Item(widgets.EscapeMnemonic(host.Alias), nil))
 		row.Subtitle = strings.Trim(host.User+"@"+host.HostName, "@")
 		row.OnClick = func() { thisRef.openHost(pane, host) }
-		row.Action = uiid.Action("connections.internalTerminal", &widgets.MenuAction{Icon: icon("play"), Text: "int", Tip: "Open in internal terminal (new tab)", OnClick: func() {
+		row.Actions = []*widgets.MenuAction{uiid.Action("connections.internalTerminal", &widgets.MenuAction{Icon: icon("play"), Text: "int", Tip: "Open in internal terminal (new tab)", OnClick: func() {
 			thisRef.openHost(pane, host)
-		}})
+		}})}
+		if thisRef.features.a.Local {
+			// the old page's ext: the desktop's terminal running ssh there,
+			// detached (Desktop.Launch "ssh"), where the daemon's desktop
+			// is the person's
+			row.Actions = append(row.Actions, uiid.Action("connections.externalTerminal", &widgets.MenuAction{Icon: icon("play"), Text: "ext", Tip: "Open in external terminal (detached)", OnClick: func() {
+				thisRef.externalHost(host)
+			}}))
+		}
 		items = append(items, row)
 	}
 	return items
