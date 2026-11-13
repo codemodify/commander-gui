@@ -80,7 +80,7 @@ var Extras = map[string]string{
 	"row Stop daemon":    "approved: the system tray's menu: stops the daemon",
 	"row Quit":           "approved: the system tray's menu: quits (F12's question, the contract's quit dialog)",
 	// goframework R115, 2026-11-12: the window starts commanderd itself
-	"button Retry": "to confirm with the owner: the bar under the header when commanderd could not be started (not found, ended at once) tries again; the web UI says the same on its page (daemon.js) and its server tries again by itself",
+	"button Retry": "approved, desktop-only (the owner, 2026-11-13: F1 Retry desktop-only): the bar under the header when commanderd could not be started (not found, ended at once) tries again; the web UI says the same on its page (daemon.js) and its server tries again by itself",
 }
 
 // Contract is contract.json, the parts the desktop reads.
