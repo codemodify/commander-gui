@@ -23,8 +23,9 @@ import (
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 
-	// the standard 14 fonts, which PDFs name without embedding them
-	_ "goframework.io/graphics-pdf-fonts"
+	// the fonts PDFs name without embedding them, drawn in the system's
+	// faces (goframework R192: graphics-pdf/osfonts for graphics-pdf-fonts)
+	_ "goframework.io/graphics-pdf/osfonts"
 )
 
 // viewer is the quick viewer (Ctrl+Q): a file shown in the other pane,
