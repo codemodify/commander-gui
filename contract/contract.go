@@ -544,7 +544,9 @@ func Cover(contract *Contract, given map[string]map[string]bool) Coverage {
 		note("field:"+field.ID, part(field.ID), field.UIs, field.Shows)
 		// a field only some UIs have keeps a setting of theirs
 		if field.Setting != nil {
-			note("setting:"+field.Setting.Key, slices.Contains(settings, field.Setting.Key), field.UIs, "")
+			// "{renderer}" in a key is the UI's kind of renderer (the text sizes)
+			key := strings.ReplaceAll(field.Setting.Key, "{renderer}", UI)
+			note("setting:"+field.Setting.Key, slices.Contains(settings, key), field.UIs, "")
 		}
 	}
 	for _, menu := range contract.Menus {

@@ -103,8 +103,9 @@ type fileList struct {
 	dropOver bool
 	// text is the paint's buffer for a row's size (fmtx's Append forms)
 	text []byte
-	// scale is the look's scale the columns were measured at
-	scale float32
+	// scale and textAt are the look's scale and the text size
+	// (textScale) the columns were measured at
+	scale, textAt float32
 }
 
 func newFileList(pane *paneView) *fileList {
@@ -180,11 +181,14 @@ func (thisRef *fileList) bodyHeight() float32 { return thisRef.BodyHeight() }
 func (thisRef *fileList) setColumns() {
 	// the table takes widths in the look's design pixels (style.Dip)
 	scale := style.LookScale(thisRef.Look())
-	if thisRef.scale == scale && len(thisRef.Columns) > 0 {
+	if thisRef.scale == scale && thisRef.textAt == textScale && len(thisRef.Columns) > 0 {
 		return
 	}
-	thisRef.scale = scale
-	ch := font(thisRef, listFont, false).Advance("0") / scale
+	thisRef.scale, thisRef.textAt = scale, textScale
+	// the rows as much taller as the words (the web's rows are as tall
+	// as their words: pane.ts measures them)
+	thisRef.RowHeight = float32(int(listRow*textScale + 0.5))
+	ch := textFont(thisRef, listFont, false).Advance("0") / scale
 	model := thisRef.pane.p.columns
 	made := make([]widgets.TableColumn, len(model))
 	for i, column := range model {
@@ -315,7 +319,7 @@ func (thisRef *fileList) paintRow(ctx *paint2d.Context, box paint2d.Rect, cells 
 	case cursor && colors.onCursor != colors.fg:
 		dim = colors.onCursor.WithAlpha(0.8)
 	}
-	regular := font(thisRef, listFont, false)
+	regular := textFont(thisRef, listFont, false)
 	for c, column := range pane.p.columns {
 		if c >= len(cells) {
 			break
@@ -366,7 +370,7 @@ func (thisRef *fileList) paintHeader(ctx *paint2d.Context, band paint2d.Rect, ce
 	ctx.DrawRect(band, paint2d.Fill(colors.tabBarBg))
 	rule := dp(thisRef, 1)
 	ctx.DrawRect(paint2d.Rect{Min: paint2d.Pt(band.Min.X, band.Max.Y-rule), Max: band.Max}, paint2d.Fill(colors.borderSubtle))
-	face := font(thisRef, 11, true)
+	face := textFont(thisRef, 11, true)
 	for i := range cells {
 		if i >= len(model) || i >= len(thisRef.Columns) {
 			break
@@ -400,7 +404,7 @@ func (thisRef *fileList) paintHeader(ctx *paint2d.Context, band paint2d.Rect, ce
 // paintName is a row's name: a link's target after it, a search's result
 // as its path.
 func (thisRef *fileList) paintName(ctx *paint2d.Context, item *Item, cell paint2d.Rect, searching, selected, cursor bool, ink paint2d.Color) {
-	face := font(thisRef, listFont, selected)
+	face := textFont(thisRef, listFont, selected)
 	col := ink
 	if item.Folder && !selected && !cursor {
 		col = colors.accent
@@ -421,7 +425,7 @@ func (thisRef *fileList) paintName(ctx *paint2d.Context, item *Item, cell paint2
 		size := dp(thisRef, 11)
 		drawIcon(ctx, LinkIcon, paint2d.XYWH(x, cell.Min.Y, size, cell.Dy()), size, dim)
 		x += size + dp(thisRef, 2)
-		tail := font(thisRef, 11, false)
+		tail := textFont(thisRef, 11, false)
 		drawText(ctx, tail, fit(tail, entry.Target, max(0, cell.Max.X-x)), paint2d.XYWH(x, cell.Min.Y, max(0, cell.Max.X-x), cell.Dy()), 0, dim)
 	}
 }
@@ -441,7 +445,7 @@ func (thisRef *fileList) Paint(ctx *paint2d.Context) {
 		ctx.DrawRect(paint2d.XYWH(0, max(end, top), thisRef.RowsWidth(), b.Max.Y-max(end, top)), paint2d.Fill(colors.bg))
 	}
 	if text := pane.message(); text != "" && end < b.Max.Y {
-		drawText(ctx, font(thisRef, 12, false), text, paint2d.XYWH(dp(thisRef, 10), end+dp(thisRef, 4), b.Dx()-dp(thisRef, 20), h), 0, colors.fgDim)
+		drawText(ctx, textFont(thisRef, 12, false), text, paint2d.XYWH(dp(thisRef, 10), end+dp(thisRef, 4), b.Dx()-dp(thisRef, 20), h), 0, colors.fgDim)
 	}
 	if thisRef.dropOver {
 		ctx.DrawRect(b.Inset(dp(thisRef, 1)), paint2d.Paint{Color: colors.accent, Style: paint2d.StyleStroke,

@@ -76,6 +76,10 @@ var Keymap = []KeySection{
 		{"Ctrl+Shift+F10", "the tab's menu"},
 		{"F12", "quit, with a confirmation (the desktop and terminal UIs)"},
 	}},
+	{"Text size", [][2]string{
+		{HelpTextSize, "interface text larger / smaller / default size (the web and desktop UIs)"},
+		{HelpTerminalTextSize, "terminal text larger / smaller / default size, from a terminal too (the web and desktop UIs)"},
+	}},
 	{"Bookmarks & connections", [][2]string{
 		{"Ctrl+B", "bookmarks"},
 		{"Ctrl+B then B", "bookmark the folder"},

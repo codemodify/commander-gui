@@ -204,11 +204,19 @@ func letterMenuOf(help string) letterMenu {
 }
 
 // chordOf is the chord e is: a letter by the character the key stands
-// for, which a backend may give for a key with no Key of its own.
+// for, which a backend may give for a key with no Key of its own; = (and
+// the keypad's +) and - by theirs (textsize.go).
 func chordOf(e widget.KeyEvent) chord {
 	key := e.Key
 	if r := unicode.ToLower(e.Rune); r >= 'a' && r <= 'z' {
 		key = platform.KeyA + platform.Key(r-'a')
+	} else if key == platform.KeyUnknown {
+		switch e.Rune {
+		case '=', '+':
+			key = keyEqual
+		case '-':
+			key = keyMinus
+		}
 	}
 	return chord{key, e.Mods.Chord()}
 }

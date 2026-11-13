@@ -69,6 +69,9 @@ type settings struct {
 	theme                    *widgets.ComboBox
 	themes                   []model.ThemeChoice
 	titleBar                 *widgets.ComboBox
+	// textSizes are the interface's and the terminals' text sizes
+	// (model.TextSizeKey, model.TerminalTextSizeKey)
+	textSizes [2]*widgets.ComboBox
 	// framed is the title bar the window was given last (applyTitleBar)
 	framed      string
 	programs    []*widgets.ComboBox
@@ -191,6 +194,33 @@ func (thisRef *settings) make() {
 	}
 	titleBar := widgets.NewRow(thisRef.titleBar, dim(model.TitleBarHint)).WithGap(8).WithAlign(layout.AlignCenter)
 	form.AddRow("Title bar", titleBar)
+	// the text sizes (the web's, kept for the desktop: desktop.textSize,
+	// desktop.terminalTextSize), applied as picked by the panes and the
+	// terminals in every window showing the workspace
+	textSize := func(i int, label, key, tip string, combo *widgets.ComboBox, reset func(func()) widget.Component) {
+		uiid.Values(combo, model.TextSizeValues()...)
+		combo.Tip = tip
+		combo.OnChange = func(i int) {
+			if thisRef.painting || i < 0 || i >= len(model.TextSizes) {
+				return
+			}
+			thisRef.set(setting(key, model.TextSizeSetting(model.TextSizes[i])))
+		}
+		row := widgets.NewRow(combo, reset(func() { thisRef.set(setting(key, "")) })).WithGap(4).WithAlign(layout.AlignCenter)
+		row.AddFlex(combo, 1)
+		form.AddRow(label, row)
+		thisRef.textSizes[i] = combo
+	}
+	textSize(0, "Text size", model.TextSizeKey, "The file lists' text; menus and dialogs keep the theme's size for now",
+		uiid.Named("settings.textSize", widgets.NewComboBox(model.TextSizeLabels(), 0, nil)),
+		func(on func()) widget.Component {
+			return uiid.Named("settings.textSizeReset", iconButton("refresh", "Reset the text size to the default", on))
+		})
+	textSize(1, "Terminal text size", model.TerminalTextSizeKey, "The terminals' text",
+		uiid.Named("settings.terminalTextSize", widgets.NewComboBox(model.TextSizeLabels(), 0, nil)),
+		func(on func()) widget.Component {
+			return uiid.Named("settings.terminalTextSizeReset", iconButton("refresh", "Reset the terminal text size to the default", on))
+		})
 	for _, p := range programs {
 		p := p
 		combo := uiid.Named(p.ui[0], widgets.NewComboBox(nil, 0, nil))
@@ -321,6 +351,9 @@ func (thisRef *settings) paint() {
 		}
 	}
 	thisRef.titleBar.Select(slices.Index(model.TitleBarValues, model.TitleBarOf(thisRef.values())))
+	for i, key := range []string{model.TextSizeKey, model.TerminalTextSizeKey} {
+		thisRef.textSizes[i].Select(slices.Index(model.TextSizes, model.TextSizeOf(thisRef.values(), key)))
+	}
 	for index, p := range programs {
 		lines, current := thisRef.choices(p)
 		auto := "(auto: what the system has)"
@@ -551,7 +584,7 @@ func SettingKeys() []string {
 	for _, p := range programs {
 		keys = append(keys, p.setting, p.listKey())
 	}
-	keys = append(keys, model.DoubleClickKey, model.TitleBarKey)
+	keys = append(keys, model.DoubleClickKey, model.TitleBarKey, model.TextSizeKey, model.TerminalTextSizeKey)
 	for _, group := range model.Groups {
 		keys = append(keys, model.GroupKey(group.Name))
 	}

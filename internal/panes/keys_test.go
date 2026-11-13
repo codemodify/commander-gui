@@ -2,6 +2,7 @@ package panes
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -30,11 +31,15 @@ var elsewhere = map[string]string{
 
 // allKeys calls each with every key the platform has, under every set of
 // Shift, Ctrl, Alt and Super, the letter keys carrying their character
-// as the window gives it.
+// as the window gives it, and the keys with no Key of their own the
+// panes bind (=, -, the keypad's +) by their character.
 func allKeys(each func(widget.KeyEvent)) {
-	for key := platform.KeyUnknown; key <= platform.KeyF24; key++ {
-		for mods := platform.Modifiers(0); mods <= platform.ModShift|platform.ModCtrl|platform.ModAlt|platform.ModSuper; mods++ {
+	for mods := platform.Modifiers(0); mods <= platform.ModShift|platform.ModCtrl|platform.ModAlt|platform.ModSuper; mods++ {
+		for key := platform.KeyUnknown; key <= platform.KeyF24; key++ {
 			each(widget.KeyEvent{Key: key, Rune: platform.KeyChar(key), Mods: mods})
+		}
+		for _, r := range "=-+" {
+			each(widget.KeyEvent{Key: platform.KeyUnknown, Rune: r, Mods: mods})
 		}
 	}
 }
@@ -156,8 +161,9 @@ func TestTheLetterRowsShowTheirLetters(t *testing.T) {
 	}
 }
 
-// In a terminal (the keyboard in it) only Ctrl+Shift+F and F12 are the
-// panes' (Ctrl+Shift+C and V are the terminal's own); in a pane showing a
+// In a terminal (the keyboard in it) only Ctrl+Shift+F, F12 and the
+// terminal text size's keys are the panes' (Ctrl+Shift+C and V are the
+// terminal's own); in a pane showing a
 // terminal the keyboard elsewhere, the keys every pane has, not the
 // files'.
 func TestATerminalPaneKeepsItsKeys(t *testing.T) {
@@ -173,7 +179,8 @@ func TestATerminalPaneKeepsItsKeys(t *testing.T) {
 		}
 	})
 	sort.Strings(inside)
-	if strings.Join(inside, ",") != "Ctrl+Shift+F,F12" {
+	inside = slices.Compact(inside)
+	if strings.Join(inside, ",") != model.HelpTerminalTextSize+",Ctrl+Shift+F,F12" {
 		t.Errorf("in a terminal the panes take %q", inside)
 	}
 	for _, e := range []widget.KeyEvent{

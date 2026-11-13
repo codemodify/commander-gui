@@ -172,6 +172,9 @@ func (thisRef *panesUI) changed(changed *mirror.Changed) {
 		thisRef.archivesKnown = false
 		thisRef.withArchives(func([]string) {})
 	}
+	if changed.Whole || changed.Settings {
+		thisRef.followTextSize()
+	}
 	if changed.Whole || changed.ActivePane {
 		thisRef.pending = ""
 		thisRef.renderActive()

@@ -34,6 +34,8 @@ const scrollback = 2000
 type terminals struct {
 	features *features
 	entries  map[string]*terminalEntry // by tab
+	// size is the terminal text size the views were given (fontSize)
+	size float32
 }
 
 // terminalEntry is a terminal tab's view.
@@ -63,7 +65,51 @@ func (thisRef *features) initTerminals() {
 		if changed.Whole || len(changed.Tabs) > 0 {
 			t.sync()
 		}
+		if changed.Whole || changed.Settings {
+			t.resize(false)
+		}
 	})
+	// the look's size of text is the terminals' 100%
+	thisRef.a.UI.OnLookChange(func() { t.resize(true) })
+}
+
+// fontSize is the terminals' text size, logical pixels, for
+// desktop-ui-terminal's View.SetFont: 0 (the look's size of text, the
+// view's own default) at 100%, else the look's times the terminal text
+// size setting (Settings' Terminal text size, Ctrl+Shift+= / - / 0;
+// model.TerminalTextSizeKey).
+func (thisRef *terminals) fontSize() float32 {
+	a := thisRef.features.a
+	var settings map[string]string
+	if state := a.Mirror.State(); state != nil {
+		settings = state.Settings
+	}
+	size := model.TextSizeOf(settings, model.TerminalTextSizeKey)
+	if size == model.DefaultTextSize {
+		return 0
+	}
+	base := float32(13)
+	if a.UI == nil {
+		return base * model.TextScale(size)
+	}
+	if look := a.UI.Look(); look != nil && look.Metrics().FontSize >= 8 {
+		base = look.Metrics().FontSize / max(a.UI.Scale(), 0.1)
+	}
+	return base * model.TextScale(size)
+}
+
+// resize gives every view the terminal text size, when it changed (or the
+// look did, always): the views lay their cells out again, and tell their
+// programs the new columns and rows.
+func (thisRef *terminals) resize(always bool) {
+	size := thisRef.fontSize()
+	if size == thisRef.size && !always {
+		return
+	}
+	thisRef.size = size
+	for _, entry := range thisRef.entries {
+		entry.view.SetFont("", size)
+	}
 }
 
 // sync drops the views of tabs gone, and shows the ones whose terminal
@@ -109,6 +155,7 @@ func (thisRef *terminals) create(tab api.Tab) *terminalEntry {
 	view := terminal.New(entry.session)
 	entry.view = view
 	view.SetScrollback(scrollback)
+	view.SetFont("", thisRef.size)
 	view.SetAccessibleName("Terminal")
 	view.SetDropTypes(PathsType)
 	// the panes' keys from inside a terminal (Ctrl+Shift+F, F12) are not

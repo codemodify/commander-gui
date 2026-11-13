@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -72,8 +73,10 @@ func TestGivenReadsTheCode(t *testing.T) {
 	}
 }
 
-// The settings of fields only some UIs have (uitable.ts's otherFields)
-// that the desktop keeps have the contract's values and default.
+// The settings of fields only some UIs have (uitable.ts's otherFields,
+// and the text sizes the web and the desktop keep each for its kind of
+// renderer: "{renderer}" in the key) that the desktop keeps have the
+// contract's values and default.
 func TestTheDesktopsOwnSettings(t *testing.T) {
 	contract, err := Load(File())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -83,7 +86,9 @@ func TestTheDesktopsOwnSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	own := map[string]FieldSetting{
-		model.TitleBarKey: {Key: model.TitleBarKey, Values: model.TitleBarValues, Default: model.TitleBar("")},
+		model.TitleBarKey:         {Key: model.TitleBarKey, Values: model.TitleBarValues, Default: model.TitleBar("")},
+		model.TextSizeKey:         {Key: model.TextSizeKey, Values: model.TextSizeValues(), Default: strconv.Itoa(model.DefaultTextSize)},
+		model.TerminalTextSizeKey: {Key: model.TerminalTextSizeKey, Values: model.TextSizeValues(), Default: strconv.Itoa(model.DefaultTextSize)},
 	}
 	found := 0
 	for _, field := range contract.Fields {
@@ -91,7 +96,7 @@ func TestTheDesktopsOwnSettings(t *testing.T) {
 			continue
 		}
 		found++
-		mine, ok := own[field.Setting.Key]
+		mine, ok := own[strings.ReplaceAll(field.Setting.Key, "{renderer}", UI)]
 		if !ok {
 			t.Errorf("%s keeps %s, which the desktop does not", field.ID, field.Setting.Key)
 			continue
