@@ -127,6 +127,31 @@ func archiveExtensions(sources []api.SourceDescription) []string {
 	return out
 }
 
+// packFormats are the kinds of archive the archive sources write, in the
+// sources' order, a kind (its extension, whatever its case) once: what the
+// pack menu offers (the web's rules.ts packFormats).
+func packFormats(sources []api.SourceDescription) []api.ArchiveFormat {
+	seen := map[string]bool{}
+	var out []api.ArchiveFormat
+	for _, source := range sources {
+		if source.Kind != "archive" {
+			continue
+		}
+		for _, format := range source.Writes {
+			key := strings.ToLower(format.Extension)
+			if format.Extension == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			if format.Label == "" {
+				format.Label = format.Extension
+			}
+			out = append(out, format)
+		}
+	}
+	return out
+}
+
 // isArchive tells whether a name ends with one of the extensions
 // (".tar.gz" before ".gz").
 func isArchive(name string, extensions []string) bool {

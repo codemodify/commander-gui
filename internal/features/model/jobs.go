@@ -24,7 +24,7 @@ func Active(job api.Job) bool {
 func Verb(kind api.JobKind) string {
 	verbs := map[api.JobKind]string{
 		api.CopyJob: "Copying", api.MoveJob: "Moving", api.DeleteJob: "Deleting", api.MirrorJob: "Syncing",
-		api.UnpackJob: "Unpacking", api.DownloadJob: "Downloading",
+		api.UnpackJob: "Unpacking", api.PackJob: "Packing", api.DownloadJob: "Downloading",
 	}
 	verb, ok := verbs[kind]
 	if !ok {
@@ -50,6 +50,8 @@ func KindIcon(kind api.JobKind) string {
 	switch kind {
 	case api.CopyJob, api.UnpackJob:
 		return "copy"
+	case api.PackJob:
+		return "pack"
 	case api.MoveJob:
 		return "cut"
 	case api.DeleteJob:

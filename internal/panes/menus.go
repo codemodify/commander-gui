@@ -79,6 +79,7 @@ func (thisRef *panesUI) rowMenu(paneID string, row *Item, at paint2d.Point) {
 			disabled(uiid.Item("row.newTabThere", item("tab-new", "in new tab there", func() { thisRef.newTab(there, &place) })), !(one && row.Folder)),
 			disabled(uiid.Item("row.openWith", &widgets.MenuItem{Text: "open with", Icon: toolIcon("gear"), Submenu: thisRef.openWithRows(paneID, places, place, one)}), row.Folder),
 			disabled(uiid.Item("row.unpack", item("unpack", "unpack", func() { thisRef.unpack(paneID, row) })), !archive),
+			disabled(uiid.Item("row.pack", &widgets.MenuItem{Text: "pack", Icon: toolIcon("pack"), Submenu: thisRef.packRows(paneID, items)}), readOnly || len(thisRef.packs) == 0),
 			separator(),
 			uiid.Item("row.copyPath", item("copy", "copy path", func() { thisRef.copyText(paths()) })),
 		}
@@ -110,11 +111,9 @@ func (thisRef *panesUI) rowMenu(paneID string, row *Item, at paint2d.Point) {
 		)
 		thisRef.showMenu(uiid.ID("row"), at, menu...)
 	}
-	if one && !row.Folder { // an archive wherever it lies, inside an archive too
-		thisRef.withArchives(func(extensions []string) { show(isArchive(row.Entry.Name, extensions)) })
-		return
-	}
-	show(false)
+	// an archive wherever it lies, inside an archive too; the kinds packed
+	// are known with the archives
+	thisRef.withArchives(func(extensions []string) { show(one && !row.Folder && isArchive(row.Entry.Name, extensions)) })
 }
 
 // folderMenu is the menu of the list's empty space: the folder's.

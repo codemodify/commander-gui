@@ -149,6 +149,12 @@ type List struct {
 		Text string `json:"text"`
 		Icon string `json:"icon"`
 	} `json:"link"`
+	// Computing is a folder's size column while its size is counted: an
+	// icon, its title the words.
+	Computing struct {
+		Icon  string `json:"icon"`
+		Title string `json:"title"`
+	} `json:"computing"`
 }
 
 // RowIcon is the pkg/icons name of the rows' icon of a kind ("folder",

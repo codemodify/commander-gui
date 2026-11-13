@@ -89,6 +89,7 @@ var Keymap = []KeySection{
 		{"Ctrl+Shift+F then C then P", "copy path"},
 		{"Ctrl+Shift+F then L", "sym-link"},
 		{"Ctrl+Shift+F then U", "unpack"},
+		{"Ctrl+Shift+F then P", "pack (a kind of archive, then its name)"},
 		{"Ctrl+Shift+F then O then W", "open with (editor, system default)"},
 		{"Ctrl+Shift+F then O then T", "open in terminal; terminal here"},
 		{"Ctrl+Shift+F then M then S", "stash the selection"},

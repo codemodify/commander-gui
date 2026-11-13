@@ -782,7 +782,15 @@ func (thisRef *paneView) clearSelection() {
 	}
 }
 
-// sizeText is a row's size column.
+// computing tells a folder's size is being counted: its size column shows
+// the Computing icon.
+func (thisRef *paneView) computing(item *Item) bool {
+	size, ok := thisRef.sizes[item.Key]
+	return item.Folder && !item.Parent && ok && size < 0
+}
+
+// sizeText is a row's size column, as words (the accessibility tree's: a
+// size being counted is Computing's title).
 func (thisRef *paneView) sizeText(item *Item) string {
 	return string(thisRef.appendSize(nil, item))
 }
@@ -800,7 +808,7 @@ func (thisRef *paneView) appendSize(dst []byte, item *Item) []byte {
 		case !ok:
 			return append(dst, "<DIR>"...)
 		case size < 0:
-			return append(dst, "computing…"...)
+			return append(dst, Computing.Title...)
 		}
 		return fmtx.AppendSize(dst, size, fmtx.JEDEC)
 	}

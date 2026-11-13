@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"github.com/codemodify/commander-gui/internal/app"
+	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
+	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
 )
 
@@ -372,6 +374,58 @@ func (thisRef *panesUI) unpack(paneID string, item *Item) {
 		}
 	}
 	thisRef.start(api.JobRequest{Kind: api.UnpackJob, Sources: []api.Place{place.ArchiveRoot()}, Target: target}, nil)
+}
+
+// packName is the name the pack prompt offers: the entry's, or the
+// folder's for several (or "archive"), and the kind's extension.
+func packName(items []*Item, folder api.Place, format api.ArchiveFormat) string {
+	stem := "archive"
+	if len(items) == 1 {
+		stem = items[0].Entry.Name
+	} else if name := base(folder); name != "" && name != "/" {
+		stem = name
+	}
+	return stem + format.Extension
+}
+
+// packTyped is the archive's name as typed, the kind's extension added
+// when it lacks it (whatever its case).
+func packTyped(typed string, format api.ArchiveFormat) string {
+	if strings.HasSuffix(strings.ToLower(typed), strings.ToLower(format.Extension)) {
+		return typed
+	}
+	return typed + format.Extension
+}
+
+// pack packs entries into a new archive of a kind beside them, its name
+// asked (input.pack).
+func (thisRef *panesUI) pack(paneID string, items []*Item, format api.ArchiveFormat) {
+	pane := thisRef.panes[paneID]
+	folder, ok := pane.folder()
+	if !ok || pane.readOnly() || len(items) == 0 {
+		return
+	}
+	sources := make([]api.Place, len(items))
+	for i, item := range items {
+		sources[i] = pane.placeOf(item)
+	}
+	thisRef.input("Pack into "+format.Label, packName(items, folder, format), func(typed string) {
+		typed = strings.TrimSpace(typed)
+		if typed == "" {
+			return
+		}
+		thisRef.start(api.JobRequest{Kind: api.PackJob, Sources: sources, Target: child(folder, packTyped(typed, format))}, nil)
+	})
+}
+
+// packRows are the pack menu's entries: a kind of archive each, that the
+// archive sources write.
+func (thisRef *panesUI) packRows(paneID string, items []*Item) []*widgets.MenuItem {
+	rows := make([]*widgets.MenuItem, 0, len(thisRef.packs))
+	for _, format := range thisRef.packs {
+		rows = append(rows, uiid.Item("pack.entry", named("pack", format.Label+" ("+format.Extension+")", func() { thisRef.pack(paneID, items, format) })))
+	}
+	return rows
 }
 
 // --- making and changing entries ---------------------------------------------

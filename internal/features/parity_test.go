@@ -58,28 +58,24 @@ func TestLiveParityButtons(t *testing.T) {
 	l.shot("parity-help")
 	f.help.dialog.close()
 
-	// an SSH host: the row its files (SFTP when there is SFTP), the play
-	// button a terminal tab there
+	// an SSH host: the row and the play button a terminal tab there (the
+	// owner, 2026-11-13); its files are the SFTP menu's
 	var opened []string
 	was := f.a.Hooks.OpenTerminal
 	f.a.Hooks.OpenTerminal = func(pane string, folder *api.Place, host string) { opened = append(opened, pane+" "+host) }
 	defer func() { f.a.Hooks.OpenTerminal = was }()
 	hosts := []api.Host{{Alias: "box", User: "ana", HostName: "box.lan"}}
-	for _, sftp := range []bool{true, false} {
-		row := f.connections.hostItems(api.LeftPane, hosts, sftp)[0]
-		if row.Text != "box" || row.Subtitle != "ana@box.lan" || len(row.Submenu) != 0 {
-			t.Errorf("the host's row: %q %q, %d in a submenu", row.Text, row.Subtitle, len(row.Submenu))
-		}
-		if (row.OnClick != nil) != sftp {
-			t.Errorf("sftp %v: the row opens the files %v", sftp, row.OnClick != nil)
-		}
-		if row.Action == nil || row.Action.Icon != icon("play") || row.Action.Tip != "Open in internal terminal (new tab)" {
-			t.Fatalf("the host's play button: %+v", row.Action)
-		}
-		row.Action.OnClick()
+	row := f.connections.hostItems(api.LeftPane, hosts)[0]
+	if row.Text != "box" || row.Subtitle != "ana@box.lan" || len(row.Submenu) != 0 || row.OnClick == nil {
+		t.Errorf("the host's row: %q %q, %d in a submenu, a click %v", row.Text, row.Subtitle, len(row.Submenu), row.OnClick != nil)
 	}
-	if len(opened) != 2 || opened[0] != "left box" {
-		t.Errorf("the play buttons opened %v", opened)
+	if row.Action == nil || row.Action.Icon != icon("play") || row.Action.Tip != "Open in internal terminal (new tab)" {
+		t.Fatalf("the host's play button: %+v", row.Action)
+	}
+	row.OnClick()
+	row.Action.OnClick()
+	if len(opened) != 2 || opened[0] != "left box" || opened[1] != "left box" {
+		t.Errorf("the row and the play button opened %v", opened)
 	}
 
 	// Run all's tip

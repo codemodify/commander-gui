@@ -106,17 +106,11 @@ func (thisRef *connections) openNew(pane string, connection api.Connection) {
 	thisRef.open(pane, api.Place{Connection: connection.ID}, api.Command{SaveConnection: &api.SaveConnection{Connection: connection}})
 }
 
+// openHost opens a terminal tab in pane running ssh to host.
 func (thisRef *connections) openHost(pane string, host api.Host) {
-	state := thisRef.features.a.Mirror.State()
-	var saved []api.Connection
-	if state != nil {
-		saved = state.Connections
+	if open := thisRef.features.a.Hooks.OpenTerminal; open != nil {
+		open(pane, nil, host.Alias)
 	}
-	if found := model.Saved(saved, model.SFTPSource, model.HostLocation(host)); found != nil {
-		thisRef.openConnection(pane, *found)
-		return
-	}
-	thisRef.openNew(pane, model.HostConnection("", host))
 }
 
 func (thisRef *connections) remove(connection api.Connection) {
@@ -150,10 +144,6 @@ func (thisRef *connections) menu(pane string, sources []api.SourceDescription, h
 		return
 	}
 	remote := model.RemoteSources(sources)
-	sftp := false
-	for _, source := range sources {
-		sftp = sftp || source.Name == model.SFTPSource
-	}
 	var here *api.Place
 	if tab, ok := f.a.Mirror.ActiveTab(pane); ok && tab.Kind == api.FolderTab && model.OnDisk(tab.Place) {
 		place := tab.Place
@@ -161,7 +151,7 @@ func (thisRef *connections) menu(pane string, sources []api.SourceDescription, h
 	}
 	items := []*widgets.MenuItem{
 		uiid.Item("connections.thisPC", withSubmenu(widgets.ItemIcon(icon("disks"), "This PC", nil), thisRef.volumeItems(pane, volumes))),
-		uiid.Item("connections.ssh", withSubmenu(widgets.ItemIcon(icon("ssh"), "SSH", nil), thisRef.hostItems(pane, hosts, sftp))),
+		uiid.Item("connections.ssh", withSubmenu(widgets.ItemIcon(icon("ssh"), "SSH", nil), thisRef.hostItems(pane, hosts))),
 		widgets.Sep(),
 		uiid.Item("connections.localTerminal", widgets.ItemIcon(icon("terminal"), "Local Terminal", func() {
 			if f.a.Hooks.OpenTerminal != nil {
@@ -231,25 +221,22 @@ func (thisRef *connections) volumeItems(pane string, volumes []api.Volume) []*wi
 	return items
 }
 
-func (thisRef *connections) hostItems(pane string, hosts []api.Host, sftp bool) []*widgets.MenuItem {
+// hostItems are the SSH hosts: the row, and its play button ("int"), open
+// a terminal tab running ssh there (the owner, 2026-11-13: the old page's
+// SSH hosts were terminals); their files are the SFTP source's, where the
+// hosts are found connections.
+func (thisRef *connections) hostItems(pane string, hosts []api.Host) []*widgets.MenuItem {
 	if len(hosts) == 0 {
 		return []*widgets.MenuItem{disabled("(no hosts in ~/.ssh/config)")}
 	}
-	f := thisRef.features
 	items := []*widgets.MenuItem{}
-	// as the web's: the row opens the host's files (SFTP), its play
-	// button ("int") a terminal there in a new tab
 	for _, host := range hosts {
 		host := host
 		row := uiid.Item("connections.entry", widgets.Item(widgets.EscapeMnemonic(host.Alias), nil))
 		row.Subtitle = strings.Trim(host.User+"@"+host.HostName, "@")
-		if sftp {
-			row.OnClick = func() { thisRef.openHost(pane, host) }
-		}
+		row.OnClick = func() { thisRef.openHost(pane, host) }
 		row.Action = uiid.Action("connections.internalTerminal", &widgets.MenuAction{Icon: icon("play"), Text: "int", Tip: "Open in internal terminal (new tab)", OnClick: func() {
-			if f.a.Hooks.OpenTerminal != nil {
-				f.a.Hooks.OpenTerminal(pane, nil, host.Alias)
-			}
+			thisRef.openHost(pane, host)
 		}})
 		items = append(items, row)
 	}

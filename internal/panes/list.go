@@ -50,6 +50,11 @@ var (
 	SortMarks = struct{ Ascending, Descending string }{" ▲", " ▼"}
 )
 
+// Computing is a folder's size column while its size is counted (the
+// contract's fileList.computing): the gauge, its title the cell's words
+// for the accessibility tree. It is drawn still: no pulse.
+var Computing = struct{ Icon, Title string }{"gauge", "Computing size…"}
+
 // The list's other words and marks: a link's target's icon, what goes
 // between the name and it (LinkGap); the header in capitals.
 const (
@@ -329,6 +334,18 @@ func (thisRef *fileList) paintRow(ctx *paint2d.Context, box paint2d.Rect, cells 
 		case "name":
 			thisRef.paintName(ctx, item, cell, pane.searching(), selected, cursor, ink)
 		case "size":
+			if pane.computing(item) {
+				side := dp(thisRef, 14)
+				box := cell
+				switch align {
+				case 2:
+					box.Min.X = max(cell.Min.X, cell.Max.X-side)
+				case 0:
+					box.Max.X = min(cell.Max.X, cell.Min.X+side)
+				}
+				drawIcon(ctx, Computing.Icon, box, side, dim)
+				break
+			}
 			thisRef.text = pane.appendSize(thisRef.text[:0], item)
 			drawText(ctx, regular, fit(regular, string(thisRef.text), cell.Dx()), cell, align, dim)
 		case "mtime":

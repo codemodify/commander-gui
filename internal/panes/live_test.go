@@ -602,7 +602,7 @@ func TestLive(t *testing.T) {
 	l.key(platform.KeySpace, 0, 0)
 	l.until("code's size", func() bool {
 		size := l.p.panes[left].sizeText(l.p.panes[left].cursorItem())
-		return size != "<DIR>" && size != "computing…"
+		return size != "<DIR>" && size != Computing.Title
 	})
 	l.shot("17-size")
 

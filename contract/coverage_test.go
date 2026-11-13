@@ -213,7 +213,10 @@ func TestListLook(t *testing.T) {
 	if icon := strings.TrimPrefix(list.Link.Icon, "icon-"); icon != panes.LinkIcon {
 		t.Errorf("a link's target's icon: the contract's %s, here %s", icon, panes.LinkIcon)
 	}
-	for _, icon := range append(slices.Collect(maps.Values(panes.RowIcons)), panes.LinkIcon) {
+	if icon := strings.TrimPrefix(list.Computing.Icon, "icon-"); icon != panes.Computing.Icon || list.Computing.Title != panes.Computing.Title {
+		t.Errorf("a size counted: the contract's %s %q, here %s %q", icon, list.Computing.Title, panes.Computing.Icon, panes.Computing.Title)
+	}
+	for _, icon := range append(slices.Collect(maps.Values(panes.RowIcons)), panes.LinkIcon, panes.Computing.Icon) {
 		if !strings.Contains(icons.Sprite(), `id="icon-`+icon+`"`) {
 			t.Errorf("pkg/icons has no %s", icon)
 		}

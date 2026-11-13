@@ -123,6 +123,8 @@ var letterMenus = []letterMenu{
 		{id: uiid.ID("commands.symlink"), letter: 'L', text: "sym-link", icon: "link", off: noTargets, run: func(c *letterContext) { c.p.symlink(c.id, c.targets()) }},
 		{id: uiid.ID("commands.unpack"), letter: 'U', text: "unpack", icon: "unpack", off: func(c *letterContext) bool { return !c.archive },
 			run: func(c *letterContext) { c.p.unpack(c.id, c.pane.cursorItem()) }},
+		{id: uiid.ID("commands.pack"), letter: 'P', text: "pack…", icon: "pack", off: func(c *letterContext) bool { return noTargets(c) || len(c.p.packs) == 0 },
+			run: func(c *letterContext) { c.p.packMenu(c.id, c.targets()) }},
 		{id: uiid.ID("commands.openGroup"), letter: 'O', text: "open", icon: "gear", sub: []letterItem{
 			{id: uiid.ID("commands.openWith"), letter: 'W', text: "open with…", icon: "gear", off: func(c *letterContext) bool {
 				item := c.pane.cursorItem()
@@ -270,6 +272,12 @@ func (thisRef *panesUI) menuPoint(id string) paint2d.Point {
 }
 
 // --- what the letters do that no menu did -----------------------------------------
+
+// packMenu shows the pack menu at a pane (Ctrl+Shift+F then P): the kinds
+// of archive, one packing the entries.
+func (thisRef *panesUI) packMenu(id string, items []*Item) {
+	thisRef.showMenu(uiid.ID("pack"), thisRef.menuPoint(id), thisRef.packRows(id, items)...)
+}
 
 // bookmarked is the pane's folder, and whether it is bookmarked.
 func (thisRef *panesUI) bookmarked(id string) (api.Place, bool) {

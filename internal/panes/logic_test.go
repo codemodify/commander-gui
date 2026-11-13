@@ -55,7 +55,7 @@ func TestSizeColumn(t *testing.T) {
 	}{
 		{&Item{Parent: true, Folder: true}, ""},
 		{&Item{Key: "plain", Folder: true}, "<DIR>"},
-		{&Item{Key: "busy", Folder: true}, "computing…"},
+		{&Item{Key: "busy", Folder: true}, "Computing size…"},
 		{&Item{Key: "sized", Folder: true}, "23 MB"},
 		{file(0), "0 B"},
 		{file(1023), "1023 B"},

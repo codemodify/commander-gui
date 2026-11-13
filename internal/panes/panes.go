@@ -30,8 +30,11 @@ type panesUI struct {
 	columns []columns.Column
 	os      string
 	// archives are the extensions the archive sources open, once known.
-	archives        []string
-	archivesKnown   bool
+	archives      []string
+	archivesKnown bool
+	// packs are the kinds of archive the archive sources write, known with
+	// the archives' extensions.
+	packs           []api.ArchiveFormat
 	archivesLoading bool
 	stash           *stash
 	bars            bars
@@ -279,7 +282,8 @@ func (thisRef *panesUI) sortBy(pane, column string) {
 }
 
 // withArchives runs fn once the archives' extensions are known (from the
-// sources), at once when they are.
+// sources), at once when they are; the kinds the archive sources write
+// (packs) are known with them.
 func (thisRef *panesUI) withArchives(fn func([]string)) {
 	if thisRef.archivesKnown || thisRef.a.Hooks.Sources == nil {
 		fn(thisRef.archives)
@@ -293,6 +297,7 @@ func (thisRef *panesUI) withArchives(fn func([]string)) {
 	}, func(err error) {
 		if err == nil {
 			thisRef.archives = archiveExtensions(found)
+			thisRef.packs = packFormats(found)
 			thisRef.archivesKnown = true
 		}
 		fn(thisRef.archives)

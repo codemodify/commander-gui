@@ -10,7 +10,7 @@ import (
 // fill:currentColor path (help, target and sftp's letters too).
 func TestIconsDrawInTheInk(t *testing.T) {
 	for _, ink := range []paint2d.Color{paint2d.RGB(1, 0, 0), paint2d.RGB(0, 0, 1)} {
-		for _, name := range []string{"folder", "help", "target", "sftp"} {
+		for _, name := range []string{"folder", "help", "target", "sftp", "gauge"} {
 			if glyphOf(name) == nil {
 				t.Fatalf("%s: not parsed", name)
 			}
