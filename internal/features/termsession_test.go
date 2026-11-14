@@ -1,6 +1,7 @@
 package features
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -61,6 +62,12 @@ func (thisRef cut) Read(p []byte) (int, error) {
 
 func (cut) Close() error { return nil }
 
+// output is a stream of Terminals.Output: the backlog's length, the
+// backlog, then what comes after it.
+func output(backlog, after string) io.Reader {
+	return io.MultiReader(bytes.NewReader(api.OutputHeader(len(backlog))), strings.NewReader(backlog+after))
+}
+
 func readSome(t *testing.T, session *termSession, want string) {
 	t.Helper()
 	got := ""
@@ -80,8 +87,8 @@ func readSome(t *testing.T, session *termSession, want string) {
 
 func TestTermSessionReconnects(t *testing.T) {
 	terminals := &fakeTerminals{streams: []io.ReadCloser{
-		cut{strings.NewReader("first screen")},
-		io.NopCloser(strings.NewReader("backlog")),
+		cut{output("", "first screen")},
+		io.NopCloser(output("backlog", "")),
 	}}
 	connection := newLink()
 	connection.set(true)
@@ -133,6 +140,30 @@ func TestTermSessionReconnects(t *testing.T) {
 	}
 	if n, err := session.Write([]byte("x")); n != 1 || err != nil {
 		t.Errorf("a write after the exit: %d %v", n, err)
+	}
+}
+
+// TestTermSessionReadsTheHeader: the backlog's length a stream of Output
+// begins with (R194) is not shown as text; a stream without it (a
+// commanderd older than the header) is not shown either, and the banner
+// says why.
+func TestTermSessionReadsTheHeader(t *testing.T) {
+	terminals := &fakeTerminals{streams: []io.ReadCloser{
+		io.NopCloser(strings.NewReader("$ old daemon")),
+		io.NopCloser(output("$ ", "ls")),
+	}}
+	connection := newLink()
+	connection.set(true)
+	banners := make(chan string, 10)
+	session := newTermSession(terminals, "t1", connection, func(text string) { banners <- text }, nil)
+	defer session.Close()
+	got := make([]byte, 64)
+	n, err := io.ReadAtLeast(session, got, 4)
+	if err != nil || string(got[:n]) != "$ ls" {
+		t.Fatalf("read %q (%v), want the backlog and what follows without the header", got[:n], err)
+	}
+	if !strings.Contains(strings.Join(drain(banners), "|"), "older") {
+		t.Error("no banner for the older daemon's stream")
 	}
 }
 

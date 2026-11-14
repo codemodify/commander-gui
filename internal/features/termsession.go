@@ -2,6 +2,7 @@ package features
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync"
 	"time"
@@ -138,6 +139,18 @@ func (thisRef *termSession) Read(p []byte) (int, error) {
 		}
 		opened, err := thisRef.terminals.Output(thisRef.ctx, thisRef.id)
 		if err != nil {
+			thisRef.wait(changed, 500*time.Millisecond)
+			continue
+		}
+		// The stream tells its backlog's length first (R194). The backlog's
+		// requests, asked long ago, are answered again: desktop-ui-terminal's
+		// View has no replay (goframework R199); until it does, the length
+		// is read past and not used.
+		if _, err := api.ReadOutputHeader(opened); err != nil {
+			opened.Close()
+			if errors.Is(err, api.ErrOutputHeader) {
+				thisRef.banner("commanderd is older than this commander-gui: update it")
+			}
 			thisRef.wait(changed, 500*time.Millisecond)
 			continue
 		}
