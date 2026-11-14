@@ -46,7 +46,10 @@ func (thisRef *link) state() (connected bool, generation int, changed <-chan str
 // connection comes back (the backlog the daemon sends first repaints a
 // view reset for it), what is typed goes to Terminals.Write, the size to
 // Terminals.Resize. It ends (io.EOF) when the tab says the terminal exited,
-// and Wait tells the code then; Close ends it from this side.
+// and Wait tells the code then; Close ends it from this side. It is a
+// terminal.ReplayReader: each stream's backlog, whose length the stream's
+// header tells, is read with replay true, so the view draws it without
+// answering its old requests (R202).
 type termSession struct {
 	terminals api.Terminals
 	id        string
@@ -70,6 +73,8 @@ type termSession struct {
 	exited   chan struct{}
 	exitOnce sync.Once
 	code     int
+
+	backlog int64 // the reader's own: the stream's backlog left to read
 }
 
 func newTermSession(terminals api.Terminals, id string, connection *link, banner func(string), reset func(done func())) *termSession {
@@ -100,14 +105,29 @@ func (thisRef *termSession) ended() bool {
 
 // Read reads the terminal's output, across reconnections.
 func (thisRef *termSession) Read(p []byte) (int, error) {
+	n, _, err := thisRef.ReadReplay(p)
+	return n, err
+}
+
+// ReadReplay reads the terminal's output, across reconnections, and
+// tells whether what it read is a stream's backlog (replay): exactly the
+// length its header told, read apart from what follows.
+func (thisRef *termSession) ReadReplay(p []byte) (int, bool, error) {
 	for {
 		thisRef.lock.Lock()
 		stream := thisRef.stream
 		thisRef.lock.Unlock()
 		if stream != nil {
+			replay := thisRef.backlog > 0
+			if replay && int64(len(p)) > thisRef.backlog {
+				p = p[:thisRef.backlog]
+			}
 			n, err := stream.Read(p)
+			if replay {
+				thisRef.backlog -= int64(n)
+			}
 			if n > 0 {
-				return n, nil
+				return n, replay, nil
 			}
 			if err != nil {
 				stream.Close()
@@ -120,7 +140,7 @@ func (thisRef *termSession) Read(p []byte) (int, error) {
 			continue
 		}
 		if thisRef.ended() {
-			return 0, io.EOF
+			return 0, false, io.EOF
 		}
 		connected, generation, changed := thisRef.link.state()
 		if !connected {
@@ -142,11 +162,10 @@ func (thisRef *termSession) Read(p []byte) (int, error) {
 			thisRef.wait(changed, 500*time.Millisecond)
 			continue
 		}
-		// The stream tells its backlog's length first (R194). The backlog's
-		// requests, asked long ago, are answered again: desktop-ui-terminal's
-		// View has no replay (goframework R199); until it does, the length
-		// is read past and not used.
-		if _, err := api.ReadOutputHeader(opened); err != nil {
+		// The stream tells its backlog's length first (R194): that much is
+		// read with replay true, its old requests left unanswered (R202).
+		backlog, err := api.ReadOutputHeader(opened)
+		if err != nil {
 			opened.Close()
 			if errors.Is(err, api.ErrOutputHeader) {
 				thisRef.banner("commanderd is older than this commander-gui: update it")
@@ -164,6 +183,7 @@ func (thisRef *termSession) Read(p []byte) (int, error) {
 		thisRef.lock.Lock()
 		thisRef.opened, thisRef.openedGeneration = true, generation
 		thisRef.stream = opened
+		thisRef.backlog = backlog
 		columns, rows := thisRef.columns, thisRef.rows
 		thisRef.lock.Unlock()
 		thisRef.banner("")
