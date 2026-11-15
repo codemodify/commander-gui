@@ -120,6 +120,9 @@ func (thisRef *paneView) readOnly() bool {
 
 // display is the folder as a person reads it.
 func (thisRef *paneView) display() string {
+	if tab, ok := thisRef.terminalTab(); ok {
+		return terminalFolder(*tab.Terminal)
+	}
 	tab, ok := thisRef.folderTab()
 	if !ok {
 		return ""
@@ -383,6 +386,12 @@ func (thisRef *paneView) startListing(tab api.Tab) {
 
 // refresh lists the folder again.
 func (thisRef *paneView) refresh() {
+	if tab, ok := thisRef.terminalTab(); ok {
+		if _, _, _, refresh := terminalButtons(*tab.Terminal); refresh {
+			thisRef.p.navigateTerminal(thisRef.id, "Refresh", api.TerminalNavigate{To: api.NavigateRefresh})
+		}
+		return
+	}
 	tab, ok := thisRef.folderTab()
 	if !ok {
 		return

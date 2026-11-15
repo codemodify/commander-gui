@@ -27,24 +27,24 @@ type paneWidgets struct {
 	tabTools *widgets.ToolBar
 	syncing  bool
 	// the path row
-	pathBand          *widgets.Box
-	path              *widgets.Label
-	back, forward, up *widgets.ToolItem
-	nav               *widgets.ToolBar
-	toolbarBand       *widgets.Box
-	toolbarSignature  string
-	filterBand        *widgets.Box
-	searchBand        *widgets.Box
-	filter, search    *widgets.TextField
-	filterClear       *widgets.ToolItem
-	matchCase         *widgets.ToolItem
-	searchTools       *widgets.ToolBar
-	list              *fileList
-	busy              *widgets.BusyOverlay
-	terminalBand      *widgets.Box
-	terminal          *widgets.Stack
-	viewer            *widgets.Stack // the quick viewer's layer over the body, the features' (Hooks.ViewerHost)
-	column            *widgets.FlexBox
+	pathBand                   *widgets.Box
+	path                       *widgets.Label
+	back, forward, up, refresh *widgets.ToolItem
+	nav                        *widgets.ToolBar
+	toolbarBand                *widgets.Box
+	toolbarSignature           string
+	filterBand                 *widgets.Box
+	searchBand                 *widgets.Box
+	filter, search             *widgets.TextField
+	filterClear                *widgets.ToolItem
+	matchCase                  *widgets.ToolItem
+	searchTools                *widgets.ToolBar
+	list                       *fileList
+	busy                       *widgets.BusyOverlay
+	terminalBand               *widgets.Box
+	terminal                   *widgets.Stack
+	viewer                     *widgets.Stack // the quick viewer's layer over the body, the features' (Hooks.ViewerHost)
+	column                     *widgets.FlexBox
 }
 
 // strip is a row of the pane (index.html's .tab-row, .path-row,
@@ -102,8 +102,8 @@ func newPaneWidgets(pane *paneView) *paneWidgets {
 	thisRef.back.OnContext, thisRef.back.OnHold = history(false), history(false)
 	thisRef.forward.OnContext, thisRef.forward.OnHold = history(true), history(true)
 	thisRef.up = uiid.Tool("pathRow.up", tool("arrow-up", "Up (Alt+Up)", func() { p.up(id) }))
-	refresh := uiid.Tool("pathRow.refresh", tool("refresh", "Refresh", func() { p.activate(id); pane.refresh() }))
-	thisRef.nav = widgets.NewToolBar(thisRef.back, thisRef.forward, thisRef.up, refresh)
+	thisRef.refresh = uiid.Tool("pathRow.refresh", tool("refresh", "Refresh", func() { p.activate(id); pane.refresh() }))
+	thisRef.nav = widgets.NewToolBar(thisRef.back, thisRef.forward, thisRef.up, thisRef.refresh)
 	thisRef.nav.Floating = true
 	pathRow := widgets.NewRow(thisRef.path, thisRef.nav).WithGap(2).WithPadding(12, 1, 4, 1).WithAlign(layout.AlignCenter)
 	pathRow.AddFlex(thisRef.path, 1)
@@ -231,7 +231,7 @@ func (thisRef *paneWidgets) showTerminal(terminal bool) {
 	}
 	thisRef.terminalBand.SetVisible(terminal)
 	thisRef.busy.SetVisible(!terminal)
-	thisRef.pathBand.SetVisible(!terminal)
+	// a terminal keeps the path row: its shell's folder (the owner, 2026-11-14)
 	thisRef.toolbarBand.SetVisible(!terminal)
 	if terminal {
 		thisRef.filterBand.SetVisible(false)
@@ -244,6 +244,13 @@ func (thisRef *paneWidgets) showTerminal(terminal bool) {
 // renderChrome draws the chrome from the workspace.
 func (thisRef *paneWidgets) renderChrome() {
 	thisRef.renderTabs()
+	if tab, ok := thisRef.pane.terminalTab(); ok {
+		back, forward, up, refresh := terminalButtons(*tab.Terminal)
+		thisRef.back.Disabled, thisRef.forward.Disabled, thisRef.up.Disabled, thisRef.refresh.Disabled = !back, !forward, !up, !refresh
+		thisRef.paintStrips()
+		return
+	}
+	thisRef.refresh.Disabled = false
 	tab, ok := thisRef.pane.folderTab()
 	if !ok {
 		thisRef.paintStrips()

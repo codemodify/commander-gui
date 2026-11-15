@@ -266,6 +266,10 @@ func (thisRef *panesUI) bookmarkList(paneID string) []*widgets.MenuItem {
 
 // historyMenu is where Back or Forward can go (a right-click on them).
 func (thisRef *panesUI) historyMenu(paneID string, at paint2d.Point, forward bool) {
+	if tab, ok := thisRef.panes[paneID].terminalTab(); ok {
+		thisRef.terminalHistoryMenu(paneID, tab, at, forward)
+		return
+	}
 	tab, ok := thisRef.panes[paneID].folderTab()
 	if !ok {
 		return
@@ -290,6 +294,14 @@ func (thisRef *panesUI) historyMenu(paneID string, at paint2d.Point, forward boo
 
 // pathMenu is the path's: copy it, or type a folder to go to.
 func (thisRef *panesUI) pathMenu(paneID string, at paint2d.Point) {
+	if tab, ok := thisRef.panes[paneID].terminalTab(); ok {
+		state := *tab.Terminal
+		thisRef.showMenu(uiid.ID("path"), at,
+			disabled(uiid.Item("path.copy", item("copy", "copy", func() { thisRef.copyText(state.Folder) })), state.Folder == ""),
+			disabled(uiid.Item("path.cdInto", item("folder", "CD into…", func() { thisRef.cdInto(paneID) })), !state.Ready || state.Exited),
+		)
+		return
+	}
 	_, ok := thisRef.panes[paneID].folder()
 	thisRef.showMenu(uiid.ID("path"), at,
 		disabled(uiid.Item("path.copy", item("copy", "copy", func() { thisRef.copyText(thisRef.pathText(paneID, nil)) })), !ok),
@@ -299,6 +311,15 @@ func (thisRef *panesUI) pathMenu(paneID string, at paint2d.Point) {
 
 // cdInto asks for a folder to go to (the path's menu, Ctrl+G then C).
 func (thisRef *panesUI) cdInto(paneID string) {
+	if tab, ok := thisRef.panes[paneID].terminalTab(); ok {
+		// a terminal: its shell is taken there (a folder on its host)
+		thisRef.input("CD into folder", tab.Terminal.Folder, func(typed string) {
+			if tab, ok := thisRef.panes[paneID].terminalTab(); ok {
+				thisRef.navigateTerminal(paneID, "CD", api.TerminalNavigate{To: api.NavigateFolder, Path: terminalPath(*tab.Terminal, typed)})
+			}
+		})
+		return
+	}
 	folder, ok := thisRef.panes[paneID].folder()
 	initial := ""
 	if ok && onDisk(folder) {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features/model"
@@ -48,8 +47,6 @@ type terminalEntry struct {
 	root                *widgets.FlexBox
 	host                widget.Component
 	exited              bool
-	title               string
-	titleTimer          func() bool
 }
 
 func (thisRef *features) initTerminals() {
@@ -130,7 +127,7 @@ func (thisRef *terminals) sync() {
 
 func (thisRef *terminals) create(tab api.Tab) *terminalEntry {
 	f := thisRef.features
-	entry := &terminalEntry{tab: tab.ID, terminal: tab.Terminal.ID, pane: tab.Pane, title: tab.Title}
+	entry := &terminalEntry{tab: tab.ID, terminal: tab.Terminal.ID, pane: tab.Pane}
 	entry.banner = widgets.NewLabel("")
 	entry.banner.Tone = widgets.ToneWarning
 	entry.banner.SetVisible(false)
@@ -184,7 +181,6 @@ func (thisRef *terminals) create(tab api.Tab) *terminalEntry {
 		f.a.Window.OpenURI(uri, func(err error) { f.failed("open "+uri, err) })
 		return true
 	})
-	view.OnTitle(func(title string) { thisRef.retitle(entry, title) })
 	view.OnNotify(func(title, body string) {
 		if title == "" {
 			title = view.Title()
@@ -222,22 +218,6 @@ func modifierOnly(key platform.Key) bool {
 	return false
 }
 
-// retitle takes the title the shell sets as the tab's, a moment after the
-// last change.
-func (thisRef *terminals) retitle(entry *terminalEntry, title string) {
-	if title == "" || title == entry.title {
-		return
-	}
-	if entry.titleTimer != nil {
-		entry.titleTimer()
-	}
-	stop := thisRef.features.a.Window.AfterFunc(300*time.Millisecond, func() {
-		entry.title = title
-		thisRef.features.a.Apply(nil, api.Command{SetTab: &api.SetTab{Tab: entry.tab, Title: &title}})
-	})
-	entry.titleTimer = func() bool { stop(); return true }
-}
-
 func (thisRef *terminals) close(entry *terminalEntry) {
 	thisRef.features.a.Apply(func(err error) { thisRef.features.failed("close the terminal", err) }, api.Command{CloseTab: entry.tab})
 }
@@ -262,9 +242,6 @@ func (thisRef *terminals) showExited(entry *terminalEntry, tab api.Tab) {
 
 func (thisRef *terminals) dispose(entry *terminalEntry) {
 	delete(thisRef.entries, entry.tab)
-	if entry.titleTimer != nil {
-		entry.titleTimer()
-	}
 	if entry.host != nil {
 		entry.host.Remove(entry.root)
 		entry.host.Invalidate()

@@ -37,6 +37,12 @@ func (thisRef *panesUI) navigate(pane string, place api.Place) {
 
 // up shows the folder's parent (out of an archive at its root).
 func (thisRef *panesUI) up(pane string) {
+	if tab, ok := thisRef.panes[pane].terminalTab(); ok {
+		if _, _, up, _ := terminalButtons(*tab.Terminal); up {
+			thisRef.navigateTerminal(pane, "Up", api.TerminalNavigate{To: api.NavigateUp})
+		}
+		return
+	}
 	if tab, ok := thisRef.panes[pane].folderTab(); ok {
 		if _, has := parent(tab.Place); has {
 			thisRef.apply("Up", api.Command{Up: tab.ID})
@@ -45,12 +51,24 @@ func (thisRef *panesUI) up(pane string) {
 }
 
 func (thisRef *panesUI) back(pane string) {
+	if tab, ok := thisRef.panes[pane].terminalTab(); ok {
+		if back, _, _, _ := terminalButtons(*tab.Terminal); back {
+			thisRef.navigateTerminal(pane, "Back", api.TerminalNavigate{To: api.NavigateBack})
+		}
+		return
+	}
 	if tab, ok := thisRef.panes[pane].folderTab(); ok && tab.HistoryIndex > 0 {
 		thisRef.apply("Back", api.Command{Back: tab.ID})
 	}
 }
 
 func (thisRef *panesUI) forward(pane string) {
+	if tab, ok := thisRef.panes[pane].terminalTab(); ok {
+		if _, forward, _, _ := terminalButtons(*tab.Terminal); forward {
+			thisRef.navigateTerminal(pane, "Forward", api.TerminalNavigate{To: api.NavigateForward})
+		}
+		return
+	}
 	if tab, ok := thisRef.panes[pane].folderTab(); ok && tab.HistoryIndex < len(tab.History)-1 {
 		thisRef.apply("Forward", api.Command{Forward: tab.ID})
 	}
