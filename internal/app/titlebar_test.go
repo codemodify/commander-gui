@@ -18,3 +18,13 @@ func TestTheTitleBarsDecorations(t *testing.T) {
 		t.Errorf("the window's options: %+v", options)
 	}
 }
+
+// TestTheFirstSizeFitsASmallScreen: the main window's first size fits a
+// 1366x768 screen with a compositor's frame around it (the pre-try gate,
+// 2026-11-15; R248), and its minimum within that.
+func TestTheFirstSizeFitsASmallScreen(t *testing.T) {
+	o := WindowOptions()
+	if o.Width+40 > 1366 || o.Height+40 > 768 || o.MinWidth > o.Width || o.MinHeight > o.Height || o.MinWidth < 800 || o.MinHeight < 480 {
+		t.Errorf("first %dx%d, least %dx%d", o.Width, o.Height, o.MinWidth, o.MinHeight)
+	}
+}

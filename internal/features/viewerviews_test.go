@@ -15,6 +15,7 @@ import (
 	api "github.com/codemodify/commander/commanderapi"
 	ui "goframework.io/desktop-ui"
 	widgets "goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/a11y"
 	"goframework.io/desktop-ui/widget"
 )
 
@@ -142,9 +143,21 @@ func TestTheViewersColoursAndFormat(t *testing.T) {
 	}
 
 	// the colours: a row asks its block, painted again with its run
+	// a toggle to a screen reader, off then on (R247)
+	described := func() a11y.Node {
+		var n a11y.Node
+		v.colours.Describe(&n)
+		return n
+	}
+	if n := described(); n.Role != a11y.RoleToggleButton || n.State&a11y.StateChecked != 0 {
+		t.Errorf("the colours off described as role %v, state %v", n.Role, n.State)
+	}
 	v.colours.OnClick()
 	if !v.colours.Checked || v.text.Colours == nil || v.text.Label() != "data.json · json, coloured" {
 		t.Fatalf("the colours on: lit %v, label %q", v.colours.Checked, v.text.Label())
+	}
+	if n := described(); n.Role != a11y.RoleToggleButton || n.State&a11y.StateChecked == 0 {
+		t.Errorf("the colours on described as role %v, state %v", n.Role, n.State)
 	}
 	if runs := v.text.Colours(0, 10); len(runs) != 0 {
 		t.Errorf("runs before the block came: %v", runs)

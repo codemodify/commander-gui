@@ -21,7 +21,10 @@ func Decorations(titleBar string) platform.Decorations {
 }
 
 // WindowOptions are the main window's: the desktop's frame (System, the
-// setting's default) until the workspace says another.
+// setting's default) until the workspace says another. Its first size
+// fits a 1366x768 screen with a compositor's frame and a panel around it
+// (the pre-try gate, 2026-11-15: 1400x860 overflowed sway's headless
+// 1366x768, the F-key footer under the edge; goframework R248).
 func WindowOptions() platform.WindowOptions {
-	return platform.WindowOptions{Title: "commander", Width: 1400, Height: 860, MinWidth: 900, MinHeight: 520, Decorations: Decorations(model.TitleBarSystem)}
+	return platform.WindowOptions{Title: "commander", Width: 1200, Height: 700, MinWidth: 900, MinHeight: 520, Decorations: Decorations(model.TitleBarSystem)}
 }
