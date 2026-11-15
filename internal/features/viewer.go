@@ -56,6 +56,21 @@ import (
 // menu (OnMenu) is none. A search shows its progress in the Viewer's
 // status line, and the web's Stop, which stops it, there too while it runs
 // (the Viewer's SetStatusItems and OnSearching).
+//
+// A text is held by commanderd as a view (Files.View, open while the file
+// shows, dropped with the load's context): its language, found from its
+// name and first bytes or chosen in the ☰'s language, is in the Viewer's
+// label with what is on ("data.json · json, coloured · formatted"). Two
+// toggles in the header, before the ☰, off until asked (the owner,
+// 2026-11-14: on demand, no keys), as the web's: the syntax colours
+// (commanderd lexes what shows, by blocks the Viewer's Colours asks for:
+// model.ColourBlocks; each kind drawn in an ink of the look's, syntax.go),
+// kept on for the pane's next file with a language; and, for a language
+// with a layout (JSON, XML), the format for reading: a second view, the
+// file laid out by commanderd into a temporary file of its own as it reads
+// it (its progress in the header, Stop in the status line), which the
+// Viewer then shows in place of the file's own bytes. The file itself is
+// never changed. Hex shows the file's own bytes and dims both.
 type viewer struct {
 	features *features
 	shown    map[string]*viewerPane
@@ -103,8 +118,34 @@ type viewerPane struct {
 	// pdf is the PDF view, made once
 	pdf *pdfview.View
 	// searched is the last search asked, which the Viewer keeps: the next
-	// and previous match are dimmed without one
-	searched bool
+	// and previous match are dimmed without one; searching while one runs
+	searched  bool
+	searching bool
+	// colours and format are the header's toggles (quickViewer.colours,
+	// quickViewer.format), shown with the Viewer
+	colours *widgets.IconButton
+	format  *widgets.IconButton
+	// ctx and live are the load's (the next cancels it); source and total
+	// the file's own bytes in the Viewer, nil while none show
+	ctx    context.Context
+	live   func() bool
+	source io.ReaderAt
+	total  int64
+	// view is commanderd's view of the text (Files.View's Ready), nil
+	// until it comes; viewCancel drops it, views counts them
+	view       *api.ViewUpdate
+	viewCancel context.CancelFunc
+	views      int
+	// wantColours is the colours asked for, kept for the pane's next file
+	// with a language; colouring is the colours shown, nil for none
+	wantColours bool
+	colouring   *colouring
+	inks        syntaxInks
+	// layout is the format for reading while asked, nil for none
+	layout *viewerLayout
+	// message is the last word on the view ("Format stopped"), in the
+	// header after the size
+	message string
 	// dialog holds the viewer when the panes give no host.
 	dialog *dialog
 }
@@ -169,7 +210,7 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	if found := thisRef.shown[pane]; found != nil {
 		return found
 	}
-	v := &viewerPane{pane: pane, cancel: func() {}}
+	v := &viewerPane{pane: pane, cancel: func() {}, viewCancel: func() {}}
 	v.title = widgets.NewLabel("")
 	v.title.Bold = true
 	v.meta = dim("")
@@ -180,12 +221,33 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	// Stop, in the Viewer's status line as the web's in its status row,
 	// shown while a search runs (the Viewer's OnSearching); a click leaves
 	// the keyboard in the viewer
-	v.stop = uiid.Named("quickViewer.stop", widgets.NewButton("Stop", func() { v.text.Cancel() }))
+	v.stop = uiid.Named("quickViewer.stop", widgets.NewButton("Stop", func() {
+		if v.layout != nil && !v.layout.ready {
+			thisRef.format(v, false)
+			v.message = "Format stopped"
+			thisRef.tools(v)
+			return
+		}
+		v.text.Cancel()
+	}))
 	v.stop.Tip = "Stop the search"
 	v.stop.SetFocusOnClick(false)
 	v.stop.SetVisible(false)
+	// the toggles, lit while on (Checked), the keyboard left in the viewer
+	v.colours = uiid.Named("quickViewer.colours", widgets.NewFlatIconButton(icon("palette"), "Syntax colours", func() {
+		v.wantColours = v.colouring == nil
+		thisRef.colour(v)
+	}))
+	v.format = uiid.Named("quickViewer.format", widgets.NewFlatIconButton(icon("indent"), "Format for reading (the file is not changed)", func() {
+		thisRef.format(v, v.layout == nil)
+	}))
+	for _, toggle := range []*widgets.IconButton{v.colours, v.format} {
+		toggle.Toggle = true
+		toggle.SetFocusOnClick(false)
+		toggle.SetVisible(false)
+	}
 	closeButton := uiid.Named("quickViewer.close", iconButton("close", "Close (Ctrl+Q)", func() { thisRef.close(pane) }))
-	header := widgets.NewRow(widgets.NewIconLabel(icon("eye"), ""), v.title, v.meta, v.menu, closeButton).
+	header := widgets.NewRow(widgets.NewIconLabel(icon("eye"), ""), v.title, v.meta, v.colours, v.format, v.menu, closeButton).
 		WithGap(8).WithAlign(layout.AlignCenter)
 	header.AddFlex(v.title, 1)
 	v.body = widgets.NewColumn().WithGap(0)
@@ -196,8 +258,8 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	v.text.OnMenu = func([]*widgets.MenuItem) []*widgets.MenuItem { return nil }
 	v.text.SetStatusItems(v.stop)
 	v.text.OnSearching = func(searching bool) {
-		v.stop.SetVisible(searching)
-		relayout(v.stop)
+		v.searching = searching
+		thisRef.stopShown(v)
 	}
 	v.summary = widgets.NewLabel("")
 	v.summary.Bold = true
@@ -224,6 +286,7 @@ func (thisRef *viewer) close(pane string) {
 	v.open = false
 	v.load++
 	v.cancel()
+	thisRef.forget(v)
 	v.menu.Close()
 	v.menu.SetVisible(false)
 	v.setBody(nil)
@@ -270,8 +333,10 @@ func (thisRef *viewer) show(pane string, place api.Place) {
 	load := v.load
 	live := func() bool { return v.open && v.load == load }
 	v.cancel()
+	thisRef.forget(v)
 	ctx, cancel := context.WithCancel(f.a.Context())
 	v.cancel = cancel
+	v.ctx, v.live = ctx, live
 	display := model.DisplayOf(f.a.Mirror.State(), place)
 	v.title.SetText(display)
 	v.meta.SetText("loading…")
@@ -334,14 +399,17 @@ func read(ctx context.Context, files api.Files, place api.Place, limit int64) ([
 // placeReader reads a file at offsets, each ReadAt a Files.Read of that
 // part: what the Viewer reads, a page at a time, a search's chunks from
 // its own goroutine.
+// A view's bytes (Files.View's, a file laid out for reading) are read so
+// with view set.
 type placeReader struct {
 	ctx   context.Context
 	files api.Files
 	place api.Place
+	view  string
 }
 
 func (thisRef placeReader) ReadAt(data []byte, offset int64) (int, error) {
-	stream, err := thisRef.files.Read(thisRef.ctx, api.ReadRequest{Place: thisRef.place, Offset: offset, Limit: int64(len(data))})
+	stream, err := thisRef.files.Read(thisRef.ctx, api.ReadRequest{Place: thisRef.place, View: thisRef.view, Offset: offset, Limit: int64(len(data))})
 	if err != nil {
 		return 0, err
 	}
@@ -385,16 +453,18 @@ func (thisRef *viewer) text(ctx context.Context, v *viewerPane, place api.Place,
 			v.note("Read: " + err.Error())
 			return
 		}
-		v.meta.SetText(model.Size(total))
 		v.info.SetVisible(binary)
+		v.source, v.total = source, total
 		v.text.SetSource(source, total)
 		v.text.SetHex(binary)
-		v.text.SetLabel(model.Base(place))
 		v.setBody(v.textPart)
 		v.menu.SetVisible(true)
 		relayout(v.menu)
+		thisRef.tools(v)
 		if binary {
 			thisRef.describe(ctx, v, place, live)
+		} else {
+			thisRef.openView(v, "")
 		}
 	})
 }
@@ -504,8 +574,14 @@ func (thisRef *viewer) menu(v *viewerPane) []*widgets.MenuItem {
 		uiid.Item("viewer.previous", widgets.Item("previous match", shown.SearchPrevious)),
 		widgets.Sep(),
 		uiid.Item("viewer.wrap", widgets.CheckItem("wrap", shown.Wrap(), func() { shown.SetWrap(!shown.Wrap()) })),
-		uiid.Item("viewer.hex", widgets.CheckItem("hex", shown.Hex(), func() { shown.SetHex(!shown.Hex()) })),
+		uiid.Item("viewer.hex", widgets.CheckItem("hex", shown.Hex(), func() {
+			// hex shows the file's own bytes: a layout for reading goes first
+			thisRef.format(v, false)
+			shown.SetHex(!shown.Hex())
+			thisRef.tools(v)
+		})),
 		uiid.Item("viewer.numbers", widgets.CheckItem("line numbers", shown.LineNumbers(), func() { shown.SetLineNumbers(!shown.LineNumbers()) })),
+		thisRef.languages(v),
 		widgets.Sep(),
 		uiid.Item("viewer.line", widgets.Item("go to line…", goTo("Go to line", "Line, the first is 1", func(answer string) bool {
 			line, ok := model.ParseLine(answer)

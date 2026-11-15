@@ -1212,7 +1212,7 @@ func (thisRef *driver) step(step map[string]any) error {
 			case found.tool != nil:
 				return true, found.tool.Disabled, found.tool.Toggle && found.tool.Down
 			case found.c != nil:
-				return true, !found.c.Enabled(), false
+				return true, !found.c.Enabled(), latched(found.c)
 			}
 			return true, false, false
 		}
@@ -1415,6 +1415,18 @@ func (thisRef *driver) menuItem(id string) *widgets.MenuItem {
 func words(row *widgets.MenuItem) string {
 	label, _, _ := widgets.ParseMnemonic(row.Text)
 	return strings.TrimSpace(label)
+}
+
+// latched tells whether a button is a toggle that is on (Toggle and
+// Checked: the quick viewer's colours and format).
+func latched(c widget.Component) bool {
+	switch button := c.(type) {
+	case *widgets.IconButton:
+		return button.Toggle && button.Checked
+	case *widgets.Button:
+		return button.Toggle && button.Checked
+	}
+	return false
 }
 
 // pick picks a row of the menus showing, opening the submenu that holds it
