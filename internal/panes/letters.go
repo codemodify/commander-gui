@@ -21,8 +21,9 @@ import (
 // ("&N  new file"), which the menu picks by.
 
 // letterItem is a row of a letter menu: its letter and words, its icon;
-// off dims it, run does it; sub are a submenu's rows, items rows of no
-// letter of commander's (the "open with" programs).
+// off dims it, lit checks it (a toggle on), run does it; sub are a
+// submenu's rows, items rows of no letter of commander's (the "open with"
+// programs).
 type letterItem struct {
 	// id is the row's in commander's UI contract ("commands.newFile").
 	id     string
@@ -30,6 +31,7 @@ type letterItem struct {
 	text   string
 	icon   string
 	off    func(c *letterContext) bool
+	lit    func(c *letterContext) bool
 	run    func(c *letterContext)
 	sub    []letterItem
 	items  func(c *letterContext) []*widgets.MenuItem
@@ -170,7 +172,84 @@ var letterMenus = []letterMenu{
 				c.p.a.Hooks.TerminalMenu(c.id)
 			}
 		}},
+		// the quick viewer's toggles (the owner, 2026-11-15), active while it
+		// shows a text, checked while on; R shares its letter with leaving a
+		// terminal (sharedLetters)
+		{id: uiid.ID("commands.viewerColours"), letter: 'Y', text: "syntax colours in the quick viewer", icon: "palette",
+			off: viewerToggleOff("colours"), lit: viewerToggleLit("colours"), run: viewerToggleRun("colours")},
+		{id: uiid.ID("commands.viewerFormat"), letter: 'R', text: "format for reading in the quick viewer", icon: "indent",
+			off: viewerToggleOff("format"), lit: viewerToggleLit("format"), run: viewerToggleRun("format")},
 	}},
+}
+
+// sharedLetters are the letters two rows of a letter menu share, by the
+// menu's key, each pair's rows: never active together in practice (the
+// owner, 2026-11-15: R leaves a terminal while a terminal has the keys,
+// and is the quick viewer's format for reading otherwise). The first row
+// not dimmed takes the letter (its mnemonic; the other shows the letter
+// without one, as the menu would pick neither of two rows with one), else
+// the first. Every other letter is one row's.
+var sharedLetters = map[string]map[rune][]string{
+	"Ctrl+Shift+F": {'R': {"commands.leaveTerminal", "commands.viewerFormat"}},
+}
+
+// viewerToggle is the hooks' quick viewer toggle for a letter menu.
+func viewerToggle(c *letterContext, which string) *app.ViewerToggle {
+	if c == nil || c.p.a.Hooks.ViewerToggle == nil {
+		return nil
+	}
+	return c.p.a.Hooks.ViewerToggle(which, c.id)
+}
+
+func viewerToggleOff(which string) func(c *letterContext) bool {
+	return func(c *letterContext) bool {
+		toggle := viewerToggle(c, which)
+		return toggle == nil || toggle.Disabled
+	}
+}
+
+func viewerToggleLit(which string) func(c *letterContext) bool {
+	return func(c *letterContext) bool {
+		toggle := viewerToggle(c, which)
+		return toggle != nil && toggle.Lit
+	}
+}
+
+func viewerToggleRun(which string) func(c *letterContext) {
+	return func(c *letterContext) {
+		if toggle := viewerToggle(c, which); toggle != nil && !toggle.Disabled && toggle.Run != nil {
+			toggle.Run()
+		}
+	}
+}
+
+// letterOwners are the rows of items that take their letter as their
+// mnemonic: every row, but of two sharing a letter (sharedLetters, at
+// path) the first on, else the first.
+func letterOwners(items []letterItem, path string, on func(letterItem) bool) []bool {
+	owners := make([]bool, len(items))
+	taken := map[rune]int{}
+	for i, one := range items {
+		first, shared := taken[one.letter]
+		switch {
+		case !shared:
+			taken[one.letter] = i
+			owners[i] = true
+		case !sharedPair(path, one.letter, items[first].id, one.id):
+			owners[i] = true // not a pair allowed: left to the tests to find
+		case on(items[first]):
+			// the first keeps it
+		case on(one):
+			owners[first], owners[i] = false, true
+		}
+	}
+	return owners
+}
+
+// sharedPair tells whether two rows may share a letter at path.
+func sharedPair(path string, letter rune, a, b string) bool {
+	pair := sharedLetters[path][letter]
+	return len(pair) == 2 && (pair[0] == a && pair[1] == b || pair[0] == b && pair[1] == a)
 }
 
 // letterRows are a letter menu's rows: each item's letter its mnemonic,
@@ -179,10 +258,18 @@ var letterMenus = []letterMenu{
 func letterRows(c *letterContext, items []letterItem, path string, on func(letterItem) bool,
 	pick func(path string, item letterItem)) []*widgets.MenuItem {
 	rows := make([]*widgets.MenuItem, 0, len(items))
-	for _, one := range items {
+	owners := letterOwners(items, path, on)
+	for i, one := range items {
 		one := one
 		at := path + " then " + string(one.letter)
-		row := uiid.Item(one.id, &widgets.MenuItem{Text: "&" + string(one.letter) + "  " + one.text, Disabled: !on(one)})
+		mark := "&"
+		if !owners[i] {
+			mark = ""
+		}
+		row := uiid.Item(one.id, &widgets.MenuItem{Text: mark + string(one.letter) + "  " + one.text, Disabled: !on(one)})
+		if one.lit != nil {
+			row.Checkable, row.Checked = true, one.lit(c)
+		}
 		if one.icon != "" {
 			row.Icon = toolIcon(one.icon)
 		}

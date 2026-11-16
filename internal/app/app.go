@@ -143,6 +143,13 @@ type HeaderAction struct {
 	Run     func()
 }
 
+// ViewerToggle is a quick viewer's toggle as its header shows it:
+// Disabled while hidden or dimmed, Lit while on; Run clicks it.
+type ViewerToggle struct {
+	Disabled, Lit bool
+	Run           func()
+}
+
 // Hooks are what one part of the renderer asks of another, set by the part
 // that does it; each may be nil.
 type Hooks struct {
@@ -152,6 +159,11 @@ type Hooks struct {
 	OpenViewer  func(pane string, place api.Place)
 	CloseViewer func(pane string) bool
 	CursorMoved func(pane string, place *api.Place)
+	// ViewerToggle is one of the quick viewer's toggles ("colours",
+	// "format") for the letter menu's Y and R: of the viewer the file at
+	// pane's cursor shows in (over the other pane), else of the one over
+	// pane; nil while neither shows a text.
+	ViewerToggle func(which, pane string) *ViewerToggle
 	// ViewerHost is the panes': the container laid over a pane's tabs and
 	// list (a layer of its stack) that the quick viewer fills; the viewer
 	// shows it (SetVisible) while open and hides it after. nil, or nil

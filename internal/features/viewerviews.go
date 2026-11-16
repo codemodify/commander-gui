@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/codemodify/commander-gui/internal/app"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
@@ -17,6 +18,32 @@ import (
 // viewerLanguageMenu is the contract's name of the ☰ language's submenu,
 // whose rows are viewerLanguage.entry.
 var viewerLanguageMenu = uiid.ID("viewerLanguage")
+
+// The toggles' keys, in their tooltips and accessible names: the letter
+// menu's (the owner, 2026-11-15), panes/letters.go's commands.viewerColours
+// and commands.viewerFormat.
+const (
+	coloursKeys = " (Ctrl+Shift+F then Y)"
+	formatTip   = "Format for reading, the file not changed (Ctrl+Shift+F then R)"
+)
+
+// toggle is ViewerToggle: the toggle of the viewer the file at pane's
+// cursor shows in (over the other pane), else of the one over pane, as
+// its header shows it; nil while neither shows a text.
+func (thisRef *viewer) toggle(which, pane string) *app.ViewerToggle {
+	for _, target := range []string{app.Other(pane), pane} {
+		v := thisRef.shown[target]
+		if v == nil || !v.open || v.source == nil {
+			continue
+		}
+		button := v.colours
+		if which == "format" {
+			button = v.format
+		}
+		return &app.ViewerToggle{Disabled: !button.Visible() || !button.Enabled(), Lit: button.Checked, Run: button.OnClick}
+	}
+	return nil
+}
 
 // colouring is the colours of one view shown: its blocks, asked for under
 // ctx (cancel drops them with what is asked).
@@ -75,9 +102,9 @@ func (thisRef *viewer) tools(v *viewerPane) {
 	v.format.SetVisible(shown)
 	v.colours.SetEnabled(shown && language != "" && !hex)
 	v.colours.Checked = v.colouring != nil
-	tip := "Syntax colours"
+	tip := "Syntax colours" + coloursKeys
 	if language != "" {
-		tip += " (" + language + ")"
+		tip = "Syntax colours: " + language + coloursKeys
 	}
 	v.colours.SetAction(tip)
 	v.format.SetEnabled(shown && v.view != nil && v.view.Formats && !hex)

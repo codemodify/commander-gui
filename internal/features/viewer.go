@@ -62,7 +62,8 @@ import (
 // name and first bytes or chosen in the ☰'s language, is in the Viewer's
 // label with what is on ("data.json · json, coloured · formatted"). Two
 // toggles in the header, before the ☰, off until asked (the owner,
-// 2026-11-14: on demand, no keys), as the web's: the syntax colours
+// 2026-11-14: on demand), as the web's, also Ctrl+Shift+F then Y and R
+// (the letter menu's, 2026-11-15; ViewerToggle): the syntax colours
 // (commanderd lexes what shows, by blocks the Viewer's Colours asks for:
 // model.ColourBlocks; each kind drawn in an ink of the look's, syntax.go),
 // kept on for the pane's next file with a language; and, for a language
@@ -156,6 +157,7 @@ func (thisRef *features) initViewer() {
 	thisRef.a.Hooks.OpenViewer = v.openViewer
 	thisRef.a.Hooks.CloseViewer = v.closeViewer
 	thisRef.a.Hooks.CursorMoved = v.cursorMoved
+	thisRef.a.Hooks.ViewerToggle = v.toggle
 }
 
 // openViewer is OpenViewer: the file at pane's cursor in the other pane's
@@ -234,11 +236,11 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	v.stop.SetFocusOnClick(false)
 	v.stop.SetVisible(false)
 	// the toggles, lit while on (Checked), the keyboard left in the viewer
-	v.colours = uiid.Named("quickViewer.colours", widgets.NewFlatIconButton(icon("palette"), "Syntax colours", func() {
+	v.colours = uiid.Named("quickViewer.colours", widgets.NewFlatIconButton(icon("palette"), "Syntax colours"+coloursKeys, func() {
 		v.wantColours = v.colouring == nil
 		thisRef.colour(v)
 	}))
-	v.format = uiid.Named("quickViewer.format", widgets.NewFlatIconButton(icon("indent"), "Format for reading (the file is not changed)", func() {
+	v.format = uiid.Named("quickViewer.format", widgets.NewFlatIconButton(icon("indent"), formatTip, func() {
 		thisRef.format(v, v.layout == nil)
 	}))
 	for _, toggle := range []*widgets.IconButton{v.colours, v.format} {
