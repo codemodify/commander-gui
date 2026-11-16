@@ -45,10 +45,9 @@ import (
 // quick viewer's, "PDF" and no ☰, as the web's.
 //
 // The keys are the web's: the Viewer's own that the web's keymap binds
-// (the arrows up and down, the pages, Home, End, the letters and signs it
-// types, the F-keys, Ctrl+F, Ctrl+G, Ctrl+C, Ctrl+A, Shift+F10, Escape)
-// are unbound (viewerKeys), so they reach the panes; what they did is the
-// header's ☰, the web's viewer menu (search, the next and previous match,
+// (the letters and signs it types, the F-keys, Ctrl+F, Ctrl+G, Ctrl+C,
+// Ctrl+A, Shift+F10, Escape) are unbound (viewerKeys), so they reach the
+// panes; what they did is the header's ☰, the web's viewer menu (search, the next and previous match,
 // wrap, hex, line numbers lit when on, go to a line, an offset, a share),
 // with the web's search dialog (viewerSearch) and go-to prompts. The
 // Viewer's find bar and its context menu, which the web has not, never
@@ -62,8 +61,8 @@ import (
 // name and first bytes or chosen in the ☰'s language, is in the Viewer's
 // label with what is on ("data.json · json, coloured · formatted"). Two
 // toggles in the header, before the ☰, off until asked (the owner,
-// 2026-11-14: on demand), as the web's, also Ctrl+Shift+F then Y and R
-// (the letter menu's, 2026-11-15; ViewerToggle): the syntax colours
+// 2026-11-14: on demand), as the web's (S and F while it has the
+// keyboard, below): the syntax colours
 // (commanderd lexes what shows, by blocks the Viewer's Colours asks for:
 // model.ColourBlocks; each kind drawn in an ink of the look's, syntax.go),
 // kept on for the pane's next file with a language; and, for a language
@@ -72,6 +71,20 @@ import (
 // it (its progress in the header, Stop in the status line), which the
 // Viewer then shows in place of the file's own bytes. The file itself is
 // never changed. Hex shows the file's own bytes and dims both.
+//
+// The viewer takes the keyboard (the owner, 2026-11-15, as the web's): by
+// a click into its Viewer, or by Tab from the active pane while it covers
+// the other pane (Hooks.FocusViewer: it takes the covered pane's place in
+// the focus order); the look's focus ring then shows round its text,
+// after a click too. While it has the keyboard, the arrows, the pages,
+// Space, Home and End scroll it (the Viewer's own commands, bound to
+// those keys alone), F toggles the format and S the colours, or the
+// header's line says why not (Hooks.ViewerKey, heard through the panes);
+// every other character is its own; Escape and Tab give the keyboard
+// back to the pane whose file it shows, and the viewer stays. Tab, which
+// the window keeps for moving the focus, reaches a stop after the Viewer
+// (focusBack) that gives the keyboard back. A pane with the keyboard keeps
+// its own F and S (type-to-search).
 type viewer struct {
 	features *features
 	shown    map[string]*viewerPane
@@ -82,11 +95,14 @@ type viewer struct {
 
 // viewerKeys are the keys of the Viewer's commands where they are not
 // its own: none for those the web's keymap binds (or that open the find
-// bar or the context menu, the web has neither); those it leaves alone
-// (Left, Right, Ctrl+Home, Ctrl+End, Ctrl+Insert) are kept.
+// bar or the context menu, the web has neither); the scrolling keys
+// alone for scrolling (the arrows, the pages and Space, Home, End), none
+// of its letters, which the Viewer runs only while it has the keyboard;
+// those it leaves alone (Left, Right, Ctrl+Home, Ctrl+End, Ctrl+Insert)
+// are kept.
 var viewerKeys = map[string][]string{
-	"viewer.up": nil, "viewer.down": nil, "viewer.pageUp": nil, "viewer.pageDown": nil,
-	"viewer.home": {"ctrl+home"}, "viewer.end": {"ctrl+end"},
+	"viewer.up": {"up"}, "viewer.down": {"down"}, "viewer.pageUp": {"pageup"}, "viewer.pageDown": {"pagedown", "space"},
+	"viewer.home": {"home", "ctrl+home"}, "viewer.end": {"end", "ctrl+end"},
 	"viewer.search": nil, "viewer.searchBackward": nil, "viewer.next": nil, "viewer.previous": nil,
 	"viewer.line": nil, "viewer.percent": nil, "viewer.offset": nil,
 	"viewer.wrap": nil, "viewer.hex": nil, "viewer.numbers": nil, "viewer.regexp": nil, "viewer.ignoreCase": nil,
@@ -157,7 +173,8 @@ func (thisRef *features) initViewer() {
 	thisRef.a.Hooks.OpenViewer = v.openViewer
 	thisRef.a.Hooks.CloseViewer = v.closeViewer
 	thisRef.a.Hooks.CursorMoved = v.cursorMoved
-	thisRef.a.Hooks.ViewerToggle = v.toggle
+	thisRef.a.Hooks.FocusViewer = v.focus
+	thisRef.a.Hooks.ViewerKey = v.key
 }
 
 // openViewer is OpenViewer: the file at pane's cursor in the other pane's
@@ -236,7 +253,7 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	v.stop.SetFocusOnClick(false)
 	v.stop.SetVisible(false)
 	// the toggles, lit while on (Checked), the keyboard left in the viewer
-	v.colours = uiid.Named("quickViewer.colours", widgets.NewFlatIconButton(icon("palette"), "Syntax colours"+coloursKeys, func() {
+	v.colours = uiid.Named("quickViewer.colours", widgets.NewFlatIconButton(icon("palette"), "Syntax colours"+coloursKey, func() {
 		v.wantColours = v.colouring == nil
 		thisRef.colour(v)
 	}))
@@ -267,7 +284,9 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	v.summary.Bold = true
 	v.details = widgets.NewMonoTextView("", "")
 	v.info = widgets.NewPad(8, widgets.NewColumn(v.summary, v.details).WithGap(4))
-	v.textPart = widgets.NewColumn(v.info, v.text).WithGap(0)
+	// the focus ring after a click too: the keys go to it then
+	v.text.SetFocusVisibleOnly(false)
+	v.textPart = widgets.NewColumn(v.info, v.text, newFocusBack(func() { thisRef.features.a.UI.Post(func() { thisRef.back(v) }) })).WithGap(0)
 	v.textPart.AddFlex(v.text, 1)
 	v.pdf = pdfview.New()
 	column := widgets.NewColumn(widgets.NewPad(4, header), widgets.NewSeparator(), v.body).WithGap(0)

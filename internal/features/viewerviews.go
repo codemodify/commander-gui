@@ -3,13 +3,18 @@ package features
 import (
 	"context"
 	"time"
+	"unicode"
 
 	"github.com/codemodify/commander-gui/internal/app"
 	"github.com/codemodify/commander-gui/internal/features/model"
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
+	"goframework.io/desktop-ui/layout"
+	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
+	"goframework.io/desktop-ui/widget"
+	paint2d "goframework.io/graphics-paint2d"
 )
 
 // The quick viewer's views of commanderd's (Files.View): the language a
@@ -19,31 +24,121 @@ import (
 // whose rows are viewerLanguage.entry.
 var viewerLanguageMenu = uiid.ID("viewerLanguage")
 
-// The toggles' keys, in their tooltips and accessible names: the letter
-// menu's (the owner, 2026-11-15), panes/letters.go's commands.viewerColours
-// and commands.viewerFormat.
+// The toggles' keys, in their tooltips and accessible names: the focused
+// viewer's (key).
 const (
-	coloursKeys = " (Ctrl+Shift+F then Y)"
-	formatTip   = "Format for reading, the file not changed (Ctrl+Shift+F then R)"
+	coloursKey = " (S, viewer focused)"
+	formatTip  = "Format for reading (F, viewer focused)"
 )
 
-// toggle is ViewerToggle: the toggle of the viewer the file at pane's
-// cursor shows in (over the other pane), else of the one over pane, as
-// its header shows it; nil while neither shows a text.
-func (thisRef *viewer) toggle(which, pane string) *app.ViewerToggle {
-	for _, target := range []string{app.Other(pane), pane} {
-		v := thisRef.shown[target]
-		if v == nil || !v.open || v.source == nil {
-			continue
-		}
-		button := v.colours
-		if which == "format" {
-			button = v.format
-		}
-		return &app.ViewerToggle{Disabled: !button.Visible() || !button.Enabled(), Lit: button.Checked, Run: button.OnClick}
+// The reasons F and S do nothing, said in the header's line.
+const (
+	noTextLayout  = "F: only a text has a layout for reading"
+	hexLayout     = "F: hex shows the file's own bytes"
+	noLayout      = "F: no layout for reading for this file (JSON and XML have one)"
+	noTextColours = "S: only a text is coloured"
+	hexColours    = "S: hex shows the file's own bytes"
+	noLanguage    = "S: no language to colour by (choose one in the ☰'s language)"
+)
+
+// focus is FocusViewer: the viewer over pane, showing a text, takes the
+// keyboard.
+func (thisRef *viewer) focus(pane string) bool {
+	v := thisRef.shown[pane]
+	if v == nil || !v.open || v.source == nil || v.host == nil {
+		return false
 	}
-	return nil
+	v.text.RequestFocus()
+	return v.text.Focused()
 }
+
+// back gives the keyboard back to the pane whose file the viewer shows
+// (the other pane); the viewer stays.
+func (thisRef *viewer) back(v *viewerPane) {
+	if focusPane := thisRef.features.a.Hooks.FocusPane; focusPane != nil {
+		focusPane(app.Other(v.pane))
+	}
+}
+
+// key is ViewerKey: the keys of a viewer with the keyboard that its
+// Viewer left: Escape gives the keyboard back, F toggles the format, S
+// the colours, or the header's line says why not.
+func (thisRef *viewer) key(pane string, e widget.KeyEvent) bool {
+	v := thisRef.shown[pane]
+	if v == nil || !v.open {
+		return false
+	}
+	mods := e.Mods.Chord()
+	if e.Key == platform.KeyEscape && mods == 0 {
+		thisRef.back(v)
+		return true
+	}
+	if mods&(platform.ModCtrl|platform.ModAlt|platform.ModSuper) != 0 {
+		return false
+	}
+	letter := e.Char
+	if letter == 0 {
+		letter = e.Rune
+	}
+	switch unicode.ToLower(letter) {
+	case 'f':
+		why := ""
+		switch {
+		case v.source == nil:
+			why = noTextLayout
+		case v.text.Hex():
+			why = hexLayout
+		case v.view == nil || !v.view.Formats:
+			why = noLayout
+		}
+		v.message = why
+		if why != "" {
+			thisRef.tools(v)
+			return true
+		}
+		thisRef.format(v, v.layout == nil)
+		return true
+	case 's':
+		why := ""
+		switch {
+		case v.source == nil:
+			why = noTextColours
+		case v.text.Hex():
+			why = hexColours
+		case v.view == nil || v.view.Language == "":
+			why = noLanguage
+		}
+		v.message = why
+		if why != "" {
+			thisRef.tools(v)
+			return true
+		}
+		v.wantColours = v.colouring == nil
+		thisRef.colour(v)
+		return true
+	}
+	return false
+}
+
+// focusBack is the stop in the focus order after a quick viewer's text:
+// Tab, which the window keeps for moving the focus, from the Viewer
+// reaches it, and it gives the keyboard back to the pane (back). It is
+// not drawn and assistive technology does not see it.
+type focusBack struct {
+	widget.Base
+	back func()
+}
+
+func newFocusBack(back func()) *focusBack {
+	made := &focusBack{back: back}
+	made.Init(made)
+	made.SetWantsFocus(true)
+	return made
+}
+
+func (thisRef *focusBack) Measure(layout.Constraints) paint2d.Point { return paint2d.Point{} }
+
+func (thisRef *focusBack) FocusGained() { thisRef.back() }
 
 // colouring is the colours of one view shown: its blocks, asked for under
 // ctx (cancel drops them with what is asked).
@@ -102,9 +197,9 @@ func (thisRef *viewer) tools(v *viewerPane) {
 	v.format.SetVisible(shown)
 	v.colours.SetEnabled(shown && language != "" && !hex)
 	v.colours.Checked = v.colouring != nil
-	tip := "Syntax colours" + coloursKeys
+	tip := "Syntax colours" + coloursKey
 	if language != "" {
-		tip = "Syntax colours: " + language + coloursKeys
+		tip = "Syntax colours: " + language + coloursKey
 	}
 	v.colours.SetAction(tip)
 	v.format.SetEnabled(shown && v.view != nil && v.view.Formats && !hex)

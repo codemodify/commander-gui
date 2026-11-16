@@ -256,11 +256,38 @@ func (thisRef *panesUI) keyOwner() (field, terminal bool) {
 	return false, false
 }
 
+// viewerFocused tells the pane whose quick viewer (its layer, the
+// features') has the keyboard.
+func (thisRef *panesUI) viewerFocused() (string, bool) {
+	focus := thisRef.a.Window.Focus()
+	if focus == nil {
+		return "", false
+	}
+	for id, pane := range thisRef.panes {
+		if widget.Contains(pane.ui.viewer, focus) {
+			return id, true
+		}
+	}
+	return "", false
+}
+
 // key handles a key; it tells whether it took it.
 func (thisRef *panesUI) key(e widget.KeyEvent) bool {
 	field, terminal := thisRef.keyOwner()
 	if field {
 		return thisRef.filterKey(e)
+	}
+	if viewer, ok := thisRef.viewerFocused(); ok {
+		// a quick viewer with the keyboard: its keys (Hooks.ViewerKey),
+		// and every other character is its own, never the pane's
+		// type-to-search; the keys with Ctrl, Alt or a function key stay
+		// the panes'
+		if thisRef.a.Hooks.ViewerKey != nil && thisRef.a.Hooks.ViewerKey(viewer, e) {
+			return true
+		}
+		if e.Mods.Chord()&(platform.ModCtrl|platform.ModAlt|platform.ModSuper) == 0 && (e.Rune > ' ' || e.Char > ' ') {
+			return true
+		}
 	}
 	id := thisRef.activePane()
 	pane := thisRef.panes[id]
@@ -357,6 +384,9 @@ func (thisRef *panesUI) typed(r rune) bool {
 	if field, terminal := thisRef.keyOwner(); field || terminal {
 		return false
 	}
+	if _, ok := thisRef.viewerFocused(); ok {
+		return true // a quick viewer's, never the pane's
+	}
 	pane := thisRef.panes[thisRef.activePane()]
 	tab, ok := pane.tab()
 	if !ok || !typedBinding(r, tab.Kind) {
@@ -366,8 +396,19 @@ func (thisRef *panesUI) typed(r rune) bool {
 	return true
 }
 
-// switchPane gives the other pane the keyboard (Tab).
+// switchPane gives the other pane the keyboard (Tab); a quick viewer
+// over it showing a text takes its place (the owner, 2026-11-15).
 func (thisRef *panesUI) switchPane() {
+	other := app.Other(thisRef.activePane())
+	if thisRef.a.Hooks.FocusViewer != nil && thisRef.a.Hooks.FocusViewer(other) {
+		return
+	}
+	thisRef.toOtherPane()
+}
+
+// toOtherPane gives the other pane the keyboard (leaving a terminal:
+// the pane, not a viewer over it).
+func (thisRef *panesUI) toOtherPane() {
 	other := app.Other(thisRef.activePane())
 	if thisRef.a.Hooks.FocusPane != nil {
 		thisRef.a.Hooks.FocusPane(other)

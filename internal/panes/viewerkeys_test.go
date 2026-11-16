@@ -1,132 +1,99 @@
 package panes
 
 import (
+	"bytes"
 	"slices"
 	"testing"
 
-	"github.com/codemodify/commander-gui/internal/app"
-	"github.com/codemodify/commander-gui/internal/uiid"
+	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/platform"
-	paint2d "goframework.io/graphics-paint2d"
+	"goframework.io/desktop-ui/widget"
 )
 
-// The quick viewer's keys (the owner, 2026-11-15): Ctrl+Shift+F then Y
-// and R are the viewer's toggles (ViewerToggle), dimmed while it shows no
-// text, checked while on, run by their letters; R, shared with leaving a
-// terminal, picks the row not dimmed: the viewer's format out of a
-// terminal, the leaving in one; neither active, it does nothing.
-func TestTheQuickViewersKeys(t *testing.T) {
+// The quick viewer takes the keyboard (the owner, 2026-11-15): Tab from
+// the active pane gives it to the viewer over the other pane
+// (Hooks.FocusViewer) in place of switching; with the keyboard in the
+// viewer, the keys its Viewer leaves go to Hooks.ViewerKey, and every
+// other character is the viewer's, never the pane's type-to-search; with
+// no viewer to take it, Tab switches the panes; with the keyboard in a
+// pane, F and S are the pane's and the viewer hears nothing.
+func TestTheQuickViewerTakesTheKeys(t *testing.T) {
 	application, window, p, _ := headless(t)
-	var commands letterMenu
-	for _, menu := range letterMenus {
-		if menu.id == "commands" {
-			commands = menu
+	viewer := widgets.NewViewer(bytes.NewReader([]byte("text\n")), 5)
+	host := p.panes[api.RightPane].ui.viewer
+	host.Add(viewer)
+	host.SetVisible(true)
+	relayoutAll(p, window)
+	shows := true
+	var focused []string
+	var heard []rune
+	p.a.Hooks.FocusViewer = func(pane string) bool {
+		focused = append(focused, pane)
+		if !shows {
+			return false
 		}
+		viewer.RequestFocus()
+		return true
 	}
-	type state struct {
-		toggle     *app.ViewerToggle
-		inTerminal bool
-	}
-	var asked []string
-	ran := map[string]int{}
-	var now state
-	p.a.Hooks.ViewerToggle = func(which, pane string) *app.ViewerToggle {
-		asked = append(asked, which+" "+pane)
-		if now.toggle == nil {
-			return nil
+	p.a.Hooks.ViewerKey = func(pane string, e widget.KeyEvent) bool {
+		if pane != api.RightPane {
+			t.Errorf("a key heard for the viewer over %s", pane)
 		}
-		toggle := *now.toggle
-		toggle.Run = func() { ran[which]++ }
-		return &toggle
+		heard = append(heard, e.Rune)
+		return e.Rune == 'f' || e.Rune == 's'
 	}
-	rowsOf := func() ([]*widgets.MenuItem, *string) {
-		c := &letterContext{p: p, id: "left", pane: p.panes["left"], inTerminal: now.inTerminal}
-		on := func(one letterItem) bool { return one.off == nil || !one.off(c) }
-		picked := new(string)
-		return letterRows(c, commands.items, commands.help, on, func(_ string, one letterItem) {
-			*picked = one.id
-			if one.run != nil {
-				one.run(c)
-			}
-		}), picked
+	p.activate(api.LeftPane)
+	p.panes[api.LeftPane].ui.list.RequestFocus()
+	application.PumpOnce()
+
+	press(application, window, platform.KeyTab, 0, 0)
+	if !slices.Equal(focused, []string{api.RightPane}) || window.Focus() != widget.Component(viewer) {
+		t.Fatalf("Tab: asked %q, the keyboard on %T", focused, window.Focus())
 	}
-	row := func(rows []*widgets.MenuItem, id string) *widgets.MenuItem {
-		for _, one := range rows {
-			if uiid.Of(one) == id {
-				return one
-			}
-		}
-		t.Fatalf("no row %s", id)
-		return nil
+	if p.activePane() != api.LeftPane {
+		t.Errorf("Tab into the viewer made %s the active pane", p.activePane())
+	}
+	press(application, window, platform.KeyF, 'f', 0)
+	press(application, window, platform.KeyS, 's', 0)
+	if !slices.Equal(heard, []rune{'f', 's'}) {
+		t.Errorf("the viewer heard %q", string(heard))
+	}
+	// another letter: the viewer's, never typed into the pane
+	if !p.typed('q') || !p.typed('f') {
+		t.Error("a character typed in the viewer reached the pane")
+	}
+	press(application, window, platform.KeyQ, 'q', 0)
+	if window.Focus() != widget.Component(viewer) {
+		t.Errorf("a letter moved the keyboard to %T", window.Focus())
 	}
 
-	// no viewer shows a text: both dimmed, R does nothing
-	now = state{}
-	rows, picked := rowsOf()
-	if !row(rows, "commands.viewerColours").Disabled || !row(rows, "commands.viewerFormat").Disabled {
-		t.Error("with no viewer, the toggles' rows not dimmed")
+	// the keyboard in a pane: F is the pane's, the viewer hears nothing
+	heard = nil
+	p.panes[api.LeftPane].ui.list.RequestFocus()
+	application.PumpOnce()
+	if _, ok := p.viewerFocused(); ok {
+		t.Fatal("the list's keyboard taken for the viewer's")
 	}
-	if !slices.Contains(asked, "colours left") || !slices.Contains(asked, "format left") {
-		t.Errorf("the hook asked %q", asked)
+	press(application, window, platform.KeyF, 'f', 0)
+	if len(heard) != 0 {
+		t.Errorf("the viewer heard %q from the pane", string(heard))
 	}
-	for _, letter := range []struct {
-		key platform.Key
-		r   rune
-	}{{platform.KeyR, 'r'}, {platform.KeyY, 'y'}} {
-		rows, picked = rowsOf()
-		p.showLetterRows(paint2d.Pt(100, 100), rows)
-		press(application, window, letter.key, letter.r, 0)
-		if *picked != "" || window.Popup() == nil {
-			t.Errorf("%c with no viewer picked %q", letter.r, *picked)
-		}
-		window.DismissPopup()
+	if p.typed('f') {
+		t.Error("the pane's F swallowed as the viewer's") // no folder listed: not typed into the pane either
 	}
 
-	// a viewer shows a text, the colours on: checked; R is its format, Y
-	// its colours
-	now = state{toggle: &app.ViewerToggle{Lit: true}}
-	rows, _ = rowsOf()
-	if colours := row(rows, "commands.viewerColours"); colours.Disabled || !colours.Checkable || !colours.Checked {
-		t.Errorf("the colours' row: dimmed %v, lit %v", colours.Disabled, colours.Checkable && colours.Checked)
+	// no viewer to take it: Tab switches the panes
+	shows = false
+	press(application, window, platform.KeyTab, 0, 0)
+	// (the right pane active a moment, until the workspace, here none, says no)
+	if _, list := window.Focus().(*fileList); len(focused) != 2 || !list {
+		t.Errorf("Tab with no viewer: asked %q, the keyboard on %T", focused, window.Focus())
 	}
-	if label, mnemonic, _ := widgets.MnemonicOf(row(rows, "commands.viewerFormat").Text); mnemonic != 'R' || label != "R  format for reading in the quick viewer" {
-		t.Errorf("the format's row %q has not the letter", row(rows, "commands.viewerFormat").Text)
-	}
-	if _, mnemonic, _ := widgets.MnemonicOf(row(rows, "commands.leaveTerminal").Text); mnemonic != 0 {
-		t.Error("leaving the terminal, dimmed, kept the shared letter")
-	}
-	for _, letter := range []struct {
-		key  platform.Key
-		r    rune
-		want string
-	}{{platform.KeyR, 'r', "commands.viewerFormat"}, {platform.KeyY, 'y', "commands.viewerColours"}} {
-		rows, picked = rowsOf()
-		p.showLetterRows(paint2d.Pt(100, 100), rows)
-		press(application, window, letter.key, letter.r, 0)
-		if *picked != letter.want {
-			t.Errorf("%c picked %q, want %s", letter.r, *picked, letter.want)
-			window.DismissPopup()
-		}
-	}
-	if ran["format"] != 1 || ran["colours"] != 1 {
-		t.Errorf("the toggles ran %v", ran)
-	}
+}
 
-	// in a terminal, R leaves it (the first not dimmed)
-	now = state{toggle: &app.ViewerToggle{}, inTerminal: true}
-	rows, picked = rowsOf()
-	p.showLetterRows(paint2d.Pt(100, 100), rows)
-	press(application, window, platform.KeyR, 'r', 0)
-	if *picked != "commands.leaveTerminal" {
-		t.Errorf("R in a terminal picked %q", *picked)
-		window.DismissPopup()
-	}
-
-	// a toggle dimmed (no layout): its row dimmed
-	now = state{toggle: &app.ViewerToggle{Disabled: true}}
-	rows, _ = rowsOf()
-	if !row(rows, "commands.viewerFormat").Disabled {
-		t.Error("a dimmed toggle's row not dimmed")
-	}
+// relayoutAll lays the window out, so what was added has its place.
+func relayoutAll(p *panesUI, window interface{ RequestLayout() }) {
+	window.RequestLayout()
+	p.root.Invalidate()
 }

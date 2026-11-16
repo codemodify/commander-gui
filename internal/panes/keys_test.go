@@ -135,28 +135,21 @@ func TestTheKeysAreTheHelps(t *testing.T) {
 // Each letter menu's rows show their letters and the menu picks them by
 // them: the row's mnemonic is its letter ("." too: goframework #78, a
 // mnemonic on any character), first in its words, one row a letter in
-// each menu, but the one pair sharedLetters allows (R: leaving a terminal,
-// the quick viewer's format), where the second shows its letter with no
-// mnemonic (the first takes it, both dimmed).
+// each menu.
 func TestTheLetterRowsShowTheirLetters(t *testing.T) {
 	var check func(path string, rows []*widgets.MenuItem, items []letterItem)
 	check = func(path string, rows []*widgets.MenuItem, items []letterItem) {
-		seen := map[rune]string{}
+		seen := map[rune]bool{}
 		for i, row := range rows {
 			one := items[i]
 			label, mnemonic, index := widgets.MnemonicOf(row.Text)
-			first, twice := seen[one.letter]
-			want := one.letter
-			if twice {
-				want = 0
-			}
-			if mnemonic != want || (want != 0 && index != 0) || []rune(label)[0] != one.letter {
+			if mnemonic != one.letter || index != 0 || []rune(label)[0] != one.letter {
 				t.Errorf("%s then %c: the row is %q (mnemonic %q at %d)", path, one.letter, row.Text, mnemonic, index)
 			}
-			if twice && !sharedPair(path, one.letter, first, one.id) {
-				t.Errorf("%s: two rows have %c (%s, %s)", path, one.letter, first, one.id)
+			if seen[one.letter] {
+				t.Errorf("%s: two rows have %c", path, one.letter)
 			}
-			seen[one.letter] = one.id
+			seen[one.letter] = true
 			if len(one.sub) > 0 {
 				check(path+" then "+string(one.letter), row.Submenu, one.sub)
 			}

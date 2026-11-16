@@ -9,9 +9,11 @@ import (
 )
 
 // TestViewerKeys: the quick viewer's Viewer keeps of its own keys only
-// those the web's keymap leaves alone (Left, Right, Ctrl+Home, Ctrl+End,
-// Ctrl+Insert); the rest reach the panes, and nothing opens its find bar
-// or its context menu.
+// the scrolling ones (the arrows, the pages and Space, Home, End: it has
+// them only while it has the keyboard, 2026-11-15) and those the web's
+// keymap leaves alone (Ctrl+Home, Ctrl+End, Ctrl+Insert), none of its
+// letters; the rest reach the panes, and nothing opens its find bar or
+// its context menu.
 func TestViewerKeys(t *testing.T) {
 	view := widgets.NewViewer(bytes.NewReader(nil), 0)
 	for name, keys := range viewerKeys {
@@ -29,7 +31,8 @@ func TestViewerKeys(t *testing.T) {
 		}
 	}
 	want := map[string][]string{
-		"viewer.left": {"left"}, "viewer.right": {"right"}, "viewer.home": {"ctrl+home"}, "viewer.end": {"ctrl+end"}, "viewer.copy": {"ctrl+insert"},
+		"viewer.up": {"up"}, "viewer.down": {"down"}, "viewer.pageUp": {"pageup"}, "viewer.pageDown": {"pagedown", "space"},
+		"viewer.left": {"left"}, "viewer.right": {"right"}, "viewer.home": {"home", "ctrl+home"}, "viewer.end": {"end", "ctrl+end"}, "viewer.copy": {"ctrl+insert"},
 	}
 	if len(kept) != len(want) {
 		t.Errorf("keys kept %v, want %v", kept, want)

@@ -131,23 +131,14 @@ func TestTheViewersColoursAndFormat(t *testing.T) {
 		}
 	}
 	place := api.Place{Path: "/home/ana/data.json"}
-	if a.Hooks.ViewerToggle("colours", api.LeftPane) != nil {
-		t.Error("a toggle with no viewer")
-	}
 	f.viewer.show(api.RightPane, place)
 	v := f.viewer.shown[api.RightPane]
 	until("the view", func() bool { return v.view != nil })
-	// the letter menu's toggles: the viewer over the other pane, else over the pane
-	for _, pane := range []string{api.LeftPane, api.RightPane} {
-		if toggle := a.Hooks.ViewerToggle("format", pane); toggle == nil || toggle.Disabled || toggle.Lit {
-			t.Errorf("the format's toggle from %s: %+v", pane, toggle)
-		}
-	}
 	if !v.colours.Visible() || !v.colours.Enabled() || v.colours.Checked || !v.format.Visible() || !v.format.Enabled() || v.format.Checked {
 		t.Fatalf("the toggles: colours shown %v enabled %v lit %v, format shown %v enabled %v lit %v",
 			v.colours.Visible(), v.colours.Enabled(), v.colours.Checked, v.format.Visible(), v.format.Enabled(), v.format.Checked)
 	}
-	if v.text.Colours != nil || v.text.Label() != "data.json · json" || v.colours.Tip != "Syntax colours: json (Ctrl+Shift+F then Y)" {
+	if v.text.Colours != nil || v.text.Label() != "data.json · json" || v.colours.Tip != "Syntax colours: json (S, viewer focused)" {
 		t.Errorf("before the colours: label %q, tip %q", v.text.Label(), v.colours.Tip)
 	}
 
@@ -161,10 +152,7 @@ func TestTheViewersColoursAndFormat(t *testing.T) {
 	if n := described(); n.Role != a11y.RoleToggleButton || n.State&a11y.StateChecked != 0 {
 		t.Errorf("the colours off described as role %v, state %v", n.Role, n.State)
 	}
-	a.Hooks.ViewerToggle("colours", api.LeftPane).Run() // the letter menu's Y: the button's click
-	if toggle := a.Hooks.ViewerToggle("colours", api.LeftPane); !toggle.Lit {
-		t.Error("the colours' toggle not lit once on")
-	}
+	v.colours.OnClick()
 	if !v.colours.Checked || v.text.Colours == nil || v.text.Label() != "data.json · json, coloured" {
 		t.Fatalf("the colours on: lit %v, label %q", v.colours.Checked, v.text.Label())
 	}
