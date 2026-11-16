@@ -51,7 +51,8 @@ func TestTheViewerTakesTheKeyboard(t *testing.T) {
 	}
 	until := func(what string, ok func() bool) {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
+		// long: the first frames of a window (its faces read) take seconds under -race
+		deadline := time.Now().Add(30 * time.Second)
 		for !ok() {
 			if time.Now().After(deadline) {
 				t.Fatalf("waited for %s", what)

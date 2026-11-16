@@ -389,6 +389,9 @@ func (thisRef *paneWidgets) wireTabs() {
 	// shrink only when they do not fit (the owner, 2026-11-16: "Ca…" with
 	// room to spare)
 	strip.FitTitles = true
+	// and never cuts a name of 25 characters or fewer: with many tabs the
+	// strip scrolls instead (the owner, 2026-11-16: "co…" five times)
+	strip.MinTitleChars = 25
 	strip.OnSelect = func(i int) {
 		if thisRef.syncing {
 			return

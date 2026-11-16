@@ -63,3 +63,49 @@ func TestTabsFitTheirNamesAndTheConnectionsMenuDropsFromItsButton(t *testing.T) 
 		}
 	}
 }
+
+// Many tabs scroll rather than cut their names (MinTitleChars 25): fifteen
+// "commander-gui" tabs, each as wide as the name needs, the strip
+// overflowing; its arrows end at its right edge and the "All tabs" button
+// follows them at the row's small gap (the owner, 2026-11-16: "co…" five
+// times, then the arrows, a gap, then the buttons).
+func TestManyTabsScrollAndTheArrowsMeetTheButtons(t *testing.T) {
+	application := ui.New(ui.Options{Headless: true})
+	caller := noDaemon{}
+	a := app.New(context.Background(), application, app.APIs{
+		Files: api.NewFiles(caller), Jobs: api.NewJobs(caller), Terminals: api.NewTerminals(caller),
+		Connections: api.NewConnections(caller), Desktop: api.NewDesktop(caller), Daemon: api.NewDaemon(caller),
+	}, api.NewWorkspace(caller))
+	window, err := application.NewWindow(platform.WindowOptions{Title: "commander", Width: 1200, Height: 700})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Window = window
+	Init(a)
+	p := window.Content().(*root).p
+	application.PumpOnce()
+	left := p.panes[api.LeftPane].ui
+	if left.tabs.MinTitleChars != 25 {
+		t.Errorf("the strip keeps %d characters of a name", left.tabs.MinTitleChars)
+	}
+	for range 15 {
+		left.tabs.AddTab(widgets.BrowserTab{Title: "commander-gui", Icon: toolIcon("folder")})
+	}
+	left.tabs.RequestLayout()
+	for range 6 {
+		application.PumpOnce()
+	}
+	if !left.tabs.Overflowing() || !left.allTabsShown() {
+		t.Fatalf("fifteen tabs: overflowing %v, All tabs shown %v", left.tabs.Overflowing(), left.allTabsShown())
+	}
+	first := left.tabs.TabRect(0).Dx()
+	for i := range 15 {
+		if w := left.tabs.TabRect(i).Dx(); w != first || w < 100 {
+			t.Errorf("tab %d is %v wide (the first %v): squeezed", i, w, first)
+		}
+	}
+	strip, button := widget.DeviceBounds(left.tabs), allTabsRect(left)
+	if gap := button.Min.X - strip.Max.X; gap < 0 || gap > 8 {
+		t.Errorf("%v pixels between the strip's arrows (ending at %v) and the All tabs button (%v)", gap, strip.Max.X, button)
+	}
+}
