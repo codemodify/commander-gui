@@ -234,7 +234,14 @@ type App struct {
 }
 
 // New returns the context; ctx ends when the renderer quits.
+//
+// No caption desktop-ui draws for commander has a window-menu button (the
+// owner, 2026-11-15: no suite app shows it): Application.SetHideWindowMenu
+// covers every window of the application, the ones the toolkit opens for it
+// too, and pins the choice so look.json's "hideWindowMenu" does not undo
+// it. The menu itself is still a right click on the caption.
 func New(ctx context.Context, application *ui.Application, apis APIs, workspace api.Workspace) *App {
+	application.SetHideWindowMenu(true)
 	thisRef := &App{UI: application, API: apis, ctx: ctx}
 	thisRef.Mirror = mirror.New(workspace, application.Post)
 	thisRef.Mirror.Listen(func(changed *mirror.Changed) {
