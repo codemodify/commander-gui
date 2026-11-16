@@ -50,7 +50,6 @@ func TestSettingsPluginsAndFolders(t *testing.T) {
 	got := card.Layout{Title: "Settings", Footer: []card.Foot{
 		{Text: "daemon's config ~/.config/commander", Link: "settings.configFolder", Side: "left"},
 		{Text: "daemon's data —", Link: "settings.dataFolder", Side: "left"},
-		{Text: "powered by Web 9.0", Link: "settings.web90", Side: "left"},
 		{ID: "settings.close", Label: "Close", Side: "right", Primary: true},
 	}}
 	for _, problem := range contract.CheckLayout("settings", "", got) {

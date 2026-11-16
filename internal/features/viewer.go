@@ -286,6 +286,10 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	v.info = widgets.NewPad(8, widgets.NewColumn(v.summary, v.details).WithGap(4))
 	// the focus ring after a click too: the keys go to it then
 	v.text.SetFocusVisibleOnly(false)
+	// its floor is a few columns whatever it shows (long lines wrap or
+	// scroll inside it): opened over a pane it never widens the pane (the
+	// owner, 2026-11-16)
+	v.text.MinColumns = 20
 	v.textPart = widgets.NewColumn(v.info, v.text, newFocusBack(func() { thisRef.features.a.UI.Post(func() { thisRef.back(v) }) })).WithGap(0)
 	v.textPart.AddFlex(v.text, 1)
 	v.pdf = pdfview.New()
@@ -696,6 +700,7 @@ func (thisRef *viewer) picture(v *viewerPane, place api.Place, live func() bool)
 		}
 		picture.Fit = widgets.FitContain
 		picture.Zoomable = true
+		picture.Shrinks = true // scaled down to the pane, never widening it
 		if image := picture.Image(); image != nil {
 			bounds := image.Bounds()
 			v.meta.SetText(fmt.Sprintf("%d×%d", bounds.Dx(), bounds.Dy()))

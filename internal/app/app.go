@@ -17,6 +17,7 @@ import (
 	"github.com/codemodify/commander/pkg/mirror"
 	ui "goframework.io/desktop-ui"
 	"goframework.io/desktop-ui/widget"
+	paint2d "goframework.io/graphics-paint2d"
 )
 
 // The panes, left first.
@@ -187,8 +188,12 @@ type Hooks struct {
 	ShowJobs     func()
 	ShowPairings func()
 	NewPairing   func(source, target api.Place)
-	// ShowConnections opens the connections manager for a pane.
+	// ShowConnections opens the connections manager for a pane;
+	// ConnectionsAt is where its menu drops from, the panes': under the
+	// pane's Connections Manager button (tabRow.connections), false while
+	// it is not laid out.
 	ShowConnections func(pane string)
+	ConnectionsAt   func(pane string) (paint2d.Point, bool)
 	ShowSettings    func()
 	ShowHelp        func()
 	// Quit ends the program (F12, once asked), as the tray's Quit does.

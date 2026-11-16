@@ -385,6 +385,10 @@ func (thisRef *paneWidgets) wireTabs() {
 	id := pane.id
 	strip.MinTabWidth = 80
 	strip.MaxTabWidth = 200
+	// each tab as wide as its folder's name needs, up to the most; they
+	// shrink only when they do not fit (the owner, 2026-11-16: "Ca…" with
+	// room to spare)
+	strip.FitTitles = true
 	strip.OnSelect = func(i int) {
 		if thisRef.syncing {
 			return

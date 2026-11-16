@@ -331,10 +331,11 @@ func (thisRef *settings) make() {
 		widgets.NewPanel(`Copy-filter file types (comma-separated; extensions for file groups, folder names for "Coding folders" — no leading dot)`, types, thisRef.custom, widgets.NewRow(addGroup, widgets.NewStretch())),
 		widgets.NewPanel("Plugins", thisRef.sources),
 	}
-	// the web's button bar: "powered by Web 9.0" at the left, Close (drawn
-	// as the default) at the right; not the default (goframework #124):
-	// the web's settings are no form, Return in a field closes nothing
-	poweredBy := uiid.Named("settings.web90", f.linkTo("Web 9.0", model.PoweredBy))
+	// the web's button bar: the daemon's folders at the left (no "powered
+	// by" since the owner's 2026-11-16, commander-wui 91c0f66; the help
+	// keeps its line), Close (drawn as the default) at the right; not the
+	// default (goframework #124): the web's settings are no form, Return
+	// in a field closes nothing
 	// the daemon's folders, on its machine: each opens in a new tab (its
 	// URI is the link's tooltip, the contract's title, never opened)
 	thisRef.configFolder = uiid.Named("settings.configFolder", widgets.NewLinkButton("…", "The daemon's configuration folder, on its machine: open it in a new tab"))
@@ -350,7 +351,6 @@ func (thisRef *settings) make() {
 	thisRef.dialog.foot([]widget.Component{
 		widgets.NewRow(dim("daemon's config"), thisRef.configFolder).WithGap(4).WithAlign(layout.AlignCenter),
 		widgets.NewRow(dim("daemon's data"), thisRef.dataFolder).WithGap(4).WithAlign(layout.AlignCenter),
-		widgets.NewRow(dim("powered by"), poweredBy).WithGap(4).WithAlign(layout.AlignCenter),
 	}, closeButton)
 }
 

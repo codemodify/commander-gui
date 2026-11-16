@@ -99,6 +99,13 @@ func (thisRef *panesUI) setHooks() {
 		return nil
 	}
 	a.Hooks.TerminalKey = terminalKey
+	a.Hooks.ConnectionsAt = func(pane string) (paint2d.Point, bool) {
+		found := thisRef.panes[pane]
+		if found == nil || found.ui.tabTools.Host() == nil || found.ui.tabTools.ItemRect(tabToolConnections).Empty() {
+			return paint2d.Point{}, false
+		}
+		return below(found.ui.tabTools, tabToolConnections), true
+	}
 	a.Hooks.FocusPane = func(pane string) {
 		found := thisRef.panes[pane]
 		if found == nil {

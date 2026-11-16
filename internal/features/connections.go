@@ -132,7 +132,8 @@ func (thisRef *connections) remove(connection api.Connection) {
 	})
 }
 
-// show is ShowConnections: the menu, at the pane's top left.
+// show is ShowConnections: the menu, under the pane's Connections
+// Manager button.
 func (thisRef *connections) show(pane string) {
 	f := thisRef.features
 	var sources []api.SourceDescription
@@ -184,10 +185,18 @@ func (thisRef *connections) menu(pane string, sources []api.SourceDescription, h
 	}
 }
 
-// anchor is where the menu opens: the pane's top left, under its tabs
-// (the panes' viewer host is the pane's area), else the window's half.
+// anchor is where the menu opens: under the pane's Connections Manager
+// button (ConnectionsAt, as the web's drops from it; it opened at the
+// pane's top left before, the owner's 2026-11-16: "at the left side of
+// the window"), else the pane's top left, under its tabs (the panes'
+// viewer host is the pane's area), else the window's half.
 func (thisRef *connections) anchor(pane string) paint2d.Point {
 	f := thisRef.features
+	if f.a.Hooks.ConnectionsAt != nil {
+		if at, ok := f.a.Hooks.ConnectionsAt(pane); ok {
+			return at
+		}
+	}
 	if f.a.Hooks.ViewerHost != nil {
 		if host := f.a.Hooks.ViewerHost(pane); host != nil && host.Parent() != nil {
 			return widget.DeviceOrigin(host.Parent()).Add(paint2d.Pt(8, 8))
