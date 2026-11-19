@@ -38,6 +38,7 @@ import (
 
 	// ws:// addresses (goframework v0.0.5: each network its own import)
 	_ "goframework.io/app-spec/protocol/transport/websocket"
+	"goframework.io/desktop-ui/style"
 )
 
 // Version is commander-gui's; a release may set it with
@@ -52,6 +53,7 @@ type flags struct {
 }
 
 func main() {
+	style.UseToolIcons() // its bars, menus and buttons draw the toolkit's tool icons
 	width := 0
 	if size, err := terminal.SizeOf(os.Stdout); err == nil {
 		width = size.Columns
