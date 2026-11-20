@@ -47,3 +47,6 @@ commander-tui and commander-wui, and its rows in goframework's ledger,
 - Tests: features TestTermSessionReplaysExactlyTheBacklog (two streams, a reconnection between), TestATerminalViewAnswersOnlyAfterTheBacklog (a View in a headless window: only the live DSR answered; fails before with the backlog's DA, OSC 11, DECRQM and DSR answers).
 - Checks: `go test -race ./...`; vet on linux, windows, darwin, freebsd; the matrix `-ui desktop,terminal` (desktop 28 pass, 465/465; terminal 27 pass and text-size skipped, 331/331).
 - Not checked: in a real window against commanderd (vim open in a terminal tab, the connection dropped and back, nothing typed at the shell). R202 sits in "Apps to adopt" until that round.
+
+## 2026-11-20: R202/R194 checked in real use
+- The pre-try gate (commander/e2e/smoke/vm.py, commander 76b3d11) now checks it on every run: vim open in a terminal tab, the connection dropped and back, vim quit, dropped and back again, then nothing typed at the shell. For the GUI and TUI the connection goes through a relay that drops it; for the web the page is reloaded and the server restarted. It PASSES (the codemodify scratchpad cmdgate/pt-r202c/). No code changed here. Details: ../commander/handover.md.
