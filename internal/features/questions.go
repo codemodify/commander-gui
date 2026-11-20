@@ -147,10 +147,12 @@ func (thisRef *questions) present(question api.Question, d *dialog, focus widget
 			thisRef.settle(&fallback)
 		}
 	}
-	d.show()
+	// the overlay's initial focus, not a focus moved after it shows: a
+	// dialog that opens on its default draws its ring (goframework R350)
 	if focus != nil {
-		d.focus(focus)
+		d.overlay.InitialFocus = focus
 	}
+	d.show()
 }
 
 func (thisRef *questions) showConflict(question api.Question) {
