@@ -183,7 +183,7 @@ func (thisRef *questions) showConflict(question api.Question) {
 	rename.OnSubmit = func(string) { answer(model.Rename)() }
 	// the web's button bar: for a file Overwrite all, Rename, Rename auto,
 	// for a folder Merge, Merge all, New folder, New folder all; then Skip,
-	// Skip all at the left; Cancel, then Overwrite (a file's default) at the
+	// Skip all at the left; Cancel, then Overwrite (drawn as the main action; Skip the default) at the
 	// right; a folder's has the focus on Merge, as the web's (the owner,
 	// 2026-11-13), no button drawn as the default
 	folder := model.FolderConflict(question)
@@ -201,8 +201,9 @@ func (thisRef *questions) showConflict(question api.Question) {
 			uiid.Named("overwrite.rename", card.Button("", "Rename", false, answer(model.Rename))),
 			uiid.Named("overwrite.renameAuto", card.Button("", "Rename auto", false, answer(model.RenameAuto))))
 	}
+	skip := uiid.Named("overwrite.skip", card.Button("", "Skip", false, answer(model.Skip)))
 	left = append(left,
-		uiid.Named("overwrite.skip", card.Button("", "Skip", false, answer(model.Skip))),
+		skip,
 		uiid.Named("overwrite.skipAll", card.Button("", "Skip all", false, answer(model.SkipAll))))
 	items := []widget.Component{body, renaming}
 	if extra := linkAndCode(thisRef.features, view); extra != nil {
@@ -217,7 +218,11 @@ func (thisRef *questions) showConflict(question api.Question) {
 		return
 	}
 	d.foot(left, cancel, overwrite)
-	thisRef.present(question, d, overwrite)
+	// Return skips: Overwrite loses the file there (R211, the prompt's
+	// default); Overwrite keeps its look and place
+	overwrite.SetDefault(false)
+	skip.SetDefault(true)
+	thisRef.present(question, d, skip)
 }
 
 func (thisRef *questions) showAsk(question api.Question) {
