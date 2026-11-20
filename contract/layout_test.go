@@ -88,9 +88,13 @@ func TestLayoutCheckCatches(t *testing.T) {
 	application, window := headless(t)
 	from := window.Content()
 
-	card.Confirm(from, `delete "hello.txt"?`, func() {})
+	card.ConfirmDestructive(from, `delete "hello.txt"?`, func() {})
 	if wrong := contract.CheckLayout("confirm", "confirm.delete", top(application, window)); len(wrong) > 0 {
 		t.Errorf("the confirm dialog: %s", strings.Join(wrong, "; "))
+	}
+	card.Confirm(from, "Rename to the next free numbered name instead (hello-01.txt)?", func() {})
+	if wrong := contract.CheckLayout("confirm", "confirm.renameTaken", top(application, window)); len(wrong) > 0 {
+		t.Errorf("the rename's confirm (OK the default): %s", strings.Join(wrong, "; "))
 	}
 	card.Quit(from, func() {})
 	if wrong := contract.CheckLayout("quit", "", top(application, window)); len(wrong) > 0 {
@@ -128,6 +132,9 @@ func TestLayoutCheckCatches(t *testing.T) {
 	differs("Cancel at the left", "confirm", "confirm.delete", confirm("Confirm", false, "OK"), "sits at the left, not the right")
 	differs("Yes for OK", "confirm", "confirm.delete", confirm("Confirm", false, "Yes"), `not confirm.ok "OK"`)
 	differs("another title", "confirm", "confirm.delete", confirm("Question", false, "OK"), `title "Question"`)
+	// a delete asked with OK the default (R211: Cancel is)
+	differs("OK the delete's default", "confirm", "confirm.delete", func() { card.Confirm(from, `delete "hello.txt"?`, func() {}) },
+		"confirm.ok \"OK\" (right, primary): default true, not false", "confirm.cancel \"Cancel\" (right): default false, not true")
 	differs("a look's message box", "confirm", "confirm.delete", func() {
 		widgets.Confirm(from, "Confirm", `delete "hello.txt"?`, nil)
 	}, "the button bar is []", "⟦?⟧ No")

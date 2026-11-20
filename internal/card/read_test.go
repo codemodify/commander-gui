@@ -27,7 +27,7 @@ func TestTheButtonBarsPartsAreReadApart(t *testing.T) {
 		{Text: "daemon's config ~/.config/commander", Link: "settings.configFolder", Side: "left"},
 		{Text: "daemon's data —", Link: "settings.dataFolder", Side: "left"},
 		{Text: "powered by Web 9.0", Link: "settings.web90", Side: "left"},
-		{ID: "settings.close", Label: "Close", Side: "right", Primary: true},
+		{ID: "settings.close", Label: "Close", Side: "right", Primary: true, Default: true},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("the bar reads %+v", got)

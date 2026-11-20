@@ -162,8 +162,18 @@ func TestLiveKeymap(t *testing.T) {
 	l.shot("keys-rename")
 	l.key(platform.KeyReturn, 0, 0)
 	l.until("the folder renamed", func() bool { _, ok := pane.index[name+"-renamed"]; return ok && l.cursor(left) == name+"-renamed" })
+	// Return on the delete's question answers Cancel, its default (R211);
+	// Tab to Delete, then Return deletes
 	l.key(platform.KeyF8, 0, 0)
 	l.until("the F8 dialog", func() bool { return l.window.Overlay() != nil })
+	l.key(platform.KeyReturn, 0, 0)
+	l.until("the F8 dialog closed", func() bool { return l.window.Overlay() == nil })
+	if _, ok := pane.index[name+"-renamed"]; !ok {
+		t.Fatal("Return on the delete's question deleted the folder")
+	}
+	l.key(platform.KeyF8, 0, 0)
+	l.until("the F8 dialog", func() bool { return l.window.Overlay() != nil })
+	l.key(platform.KeyTab, 0, 0)
 	l.key(platform.KeyReturn, 0, 0)
 	l.until("the folder deleted", func() bool { _, ok := pane.index[name+"-renamed"]; return !ok })
 

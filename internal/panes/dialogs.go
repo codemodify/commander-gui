@@ -26,8 +26,11 @@ func (thisRef *panesUI) failed(what string, err error) {
 // info shows a message.
 func (thisRef *panesUI) info(message string) { card.Info(thisRef.root, message) }
 
-// confirm asks a yes or no question; yes runs on OK.
-func (thisRef *panesUI) confirm(message string, yes func()) { card.Confirm(thisRef.root, message, yes) }
+// confirm asks a question that loses data (the menu's delete): Cancel the
+// default (R211).
+func (thisRef *panesUI) confirm(message string, yes func()) {
+	card.ConfirmDestructive(thisRef.root, message, yes)
+}
 
 // input asks for a line of text: done gets it trimmed, never empty.
 func (thisRef *panesUI) input(title, initial string, done func(string)) {
@@ -115,6 +118,10 @@ func (thisRef *panesUI) confirmOp(kind api.JobKind, what, destination string, do
 	cancel := uiid.Named("opConfirm.cancel", card.Button("", "Cancel", false, c.Close))
 	c.Foot([]widget.Component{queue}, cancel, do)
 	c.Overlay.InitialFocus = do
+	if kind == api.DeleteJob {
+		// a delete: Cancel the default, focused (the owner, 2026-11-20, R211)
+		card.CancelFirst(c, do, cancel)
+	}
 	c.Show(thisRef.root)
 }
 

@@ -113,10 +113,11 @@ func (thisRef *features) failed(what string, err error) {
 	}
 }
 
-// confirm asks a yes or no question; yes runs on OK.
+// confirm asks a yes or no question that loses data (a removal); yes
+// runs on OK; Cancel is the default (R211).
 func (thisRef *features) confirm(message string, yes func()) {
 	if content := thisRef.content(); content != nil {
-		card.Confirm(content, message, yes)
+		card.ConfirmDestructive(content, message, yes)
 	}
 }
 

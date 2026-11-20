@@ -31,12 +31,12 @@ type Token struct {
 	Rows            [][]Token
 }
 
-// Foot is a button bar's part: a button (ID, Label, Primary) or words
-// (Text, with Link the ID of a link in them), at the Side it sits (left,
-// right).
+// Foot is a button bar's part: a button (ID, Label, Primary: drawn as the
+// main action, Default: the one Return presses) or words (Text, with Link
+// the ID of a link in them), at the Side it sits (left, right).
 type Foot struct {
 	ID, Label, Text, Link, Side string
-	Primary                     bool
+	Primary, Default            bool
 }
 
 // Read reads the layout of the dialog an overlay shows (a card's, or any
@@ -196,7 +196,7 @@ func footer(foot widget.Component) []Foot {
 		case *widgets.Spacer:
 			side = "right"
 		case *widgets.Button:
-			out = append(out, Foot{ID: v.Name(), Label: strings.TrimSpace(widget.PlainText(v.Text)), Side: side, Primary: v.Primary})
+			out = append(out, Foot{ID: v.Name(), Label: strings.TrimSpace(widget.PlainText(v.Text)), Side: side, Primary: v.Primary, Default: v.Default()})
 		case *widgets.Label:
 			words(strings.TrimSpace(widget.PlainText(v.Text)), "")
 		case *widgets.LinkButton:

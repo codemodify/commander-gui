@@ -146,6 +146,19 @@ func Info(from widget.Component, text string) *Card {
 // Confirm asks a question, the web's confirm dialog: the words, Cancel
 // and OK on the right; yes runs on OK. Escape and the × answer no.
 func Confirm(from widget.Component, text string, yes func()) *Card {
+	return confirm(from, text, yes, false)
+}
+
+// ConfirmDestructive is Confirm for a question that loses data (a delete,
+// a removal): the same words and buttons in the same places, OK still
+// drawn as the main action, but Cancel is the default (Return presses it)
+// and has the focus (the owner, 2026-11-20, goframework R211; the
+// contract's prompts' "default").
+func ConfirmDestructive(from widget.Component, text string, yes func()) *Card {
+	return confirm(from, text, yes, true)
+}
+
+func confirm(from widget.Component, text string, yes func(), cancelFirst bool) *Card {
 	c := New(uiid.ID("confirm"), "Confirm", true, 360, Text(text)).SetMaxWidth(Words)
 	ok := uiid.Named("confirm.ok", Button("", "OK", true, func() {
 		c.Close()
@@ -154,8 +167,20 @@ func Confirm(from widget.Component, text string, yes func()) *Card {
 	cancel := uiid.Named("confirm.cancel", Button("", "Cancel", false, c.Close))
 	c.Foot(nil, cancel, ok)
 	c.Overlay.InitialFocus = ok
+	if cancelFirst {
+		CancelFirst(c, ok, cancel)
+	}
 	c.Show(from)
 	return c
+}
+
+// CancelFirst makes a card's cancel button the default, with the focus
+// once it shows, and its primary (ok) no default, still drawn as the main
+// action: Return answers no (R211). Call it before Show.
+func CancelFirst(c *Card, ok, cancel *widgets.Button) {
+	ok.SetDefault(false)
+	cancel.SetDefault(true)
+	c.Overlay.InitialFocus = cancel
 }
 
 // ConfirmTitled is Confirm with a title of its own (a prompt's: "\"a.txt\"

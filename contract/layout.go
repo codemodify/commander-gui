@@ -87,7 +87,10 @@ type Prompt struct {
 	Text    string            `json:"text"`
 	Initial string            `json:"initial"`
 	Buttons map[string]string `json:"buttons"`
-	Asks    string            `json:"asks"`
+	// Default is the button Return presses and the focus starts on where
+	// it is not the primary: a question that loses data, its Cancel (R211).
+	Default string `json:"default"`
+	Asks    string `json:"asks"`
 }
 
 // Dialog is the contract's dialog by its ID.
@@ -248,6 +251,10 @@ func (thisRef *Contract) CheckLayout(id, prompt string, got card.Layout) []strin
 		}
 		if have.Primary != part.Primary {
 			wrong = append(wrong, fmt.Sprintf("the button bar's %s: primary %v, not %v", describeFoot(have), have.Primary, part.Primary))
+		}
+		// the default (Return): the prompt's where it names one (R211)
+		if said != nil && said.Default != "" && part.Button != "" && have.Default != (part.Button == said.Default) {
+			wrong = append(wrong, fmt.Sprintf("the button bar's %s: default %v, not %v (the prompt's default is %s)", describeFoot(have), have.Default, !have.Default, said.Default))
 		}
 	}
 	return wrong

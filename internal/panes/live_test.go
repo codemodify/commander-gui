@@ -470,6 +470,8 @@ func TestLive(t *testing.T) {
 	l.shot("10-made")
 	l.key(platform.KeyF8, 0, 0)
 	l.shot("11-delete-dialog")
+	// Cancel has the keys (R211): Tab to Delete
+	l.key(platform.KeyTab, 0, 0)
 	l.key(platform.KeyReturn, 0, 0)
 	l.until("the folder deleted", func() bool { _, ok := l.p.panes[left].index[name]; return !ok })
 
