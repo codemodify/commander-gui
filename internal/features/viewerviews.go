@@ -10,11 +10,9 @@ import (
 	"github.com/codemodify/commander-gui/internal/uiid"
 	api "github.com/codemodify/commander/commanderapi"
 	widgets "goframework.io/desktop-ui-widgets"
-	"goframework.io/desktop-ui/layout"
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
-	paint2d "goframework.io/graphics-paint2d"
 )
 
 // The quick viewer's views of commanderd's (Files.View): the language a
@@ -119,26 +117,6 @@ func (thisRef *viewer) key(pane string, e widget.KeyEvent) bool {
 	}
 	return false
 }
-
-// focusBack is the stop in the focus order after a quick viewer's text:
-// Tab, which the window keeps for moving the focus, from the Viewer
-// reaches it, and it gives the keyboard back to the pane (back). It is
-// not drawn and assistive technology does not see it.
-type focusBack struct {
-	widget.Base
-	back func()
-}
-
-func newFocusBack(back func()) *focusBack {
-	made := &focusBack{back: back}
-	made.Init(made)
-	made.SetWantsFocus(true)
-	return made
-}
-
-func (thisRef *focusBack) Measure(layout.Constraints) paint2d.Point { return paint2d.Point{} }
-
-func (thisRef *focusBack) FocusGained() { thisRef.back() }
 
 // colouring is the colours of one view shown: its blocks, asked for under
 // ctx (cancel drops them with what is asked).

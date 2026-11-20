@@ -20,6 +20,7 @@ import (
 	richtext "goframework.io/desktop-ui-richtext"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/layout"
+	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
 
@@ -82,8 +83,8 @@ import (
 // header's line says why not (Hooks.ViewerKey, heard through the panes);
 // every other character is its own; Escape and Tab give the keyboard
 // back to the pane whose file it shows, and the viewer stays. Tab, which
-// the window keeps for moving the focus, reaches a stop after the Viewer
-// (focusBack) that gives the keyboard back. A pane with the keyboard keeps
+// the window keeps for moving the focus, is the Viewer's to take first
+// (Viewer.TakeKey, goframework R258). A pane with the keyboard keeps
 // its own F and S (type-to-search).
 type viewer struct {
 	features *features
@@ -290,7 +291,17 @@ func (thisRef *viewer) pane(pane string) *viewerPane {
 	// scroll inside it): opened over a pane it never widens the pane (the
 	// owner, 2026-11-16)
 	v.text.MinColumns = 20
-	v.textPart = widgets.NewColumn(v.info, v.text, newFocusBack(func() { thisRef.features.a.UI.Post(func() { thisRef.back(v) }) })).WithGap(0)
+	// Tab (and Shift+Tab), which the window keeps for moving the focus,
+	// asked of the Viewer first (goframework R258): the keyboard back to
+	// the pane
+	v.text.TakeKey = func(e widget.KeyEvent) bool {
+		if e.Key != platform.KeyTab || e.Mods.Chord()&^platform.ModShift != 0 {
+			return false
+		}
+		thisRef.features.a.UI.Post(func() { thisRef.back(v) })
+		return true
+	}
+	v.textPart = widgets.NewColumn(v.info, v.text).WithGap(0)
 	v.textPart.AddFlex(v.text, 1)
 	v.pdf = pdfview.New()
 	column := widgets.NewColumn(widgets.NewPad(4, header), widgets.NewSeparator(), v.body).WithGap(0)
