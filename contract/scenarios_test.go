@@ -23,6 +23,7 @@ import (
 	api "github.com/codemodify/commander/commanderapi"
 	client "goframework.io/app-plugin/client"
 	ui "goframework.io/desktop-ui"
+	richtext "goframework.io/desktop-ui-richtext"
 	widgets "goframework.io/desktop-ui-widgets"
 	"goframework.io/desktop-ui/a11y"
 	"goframework.io/desktop-ui/platform"
@@ -772,6 +773,8 @@ func texts(c widget.Component) string {
 			out = append(out, c.Text)
 		case *widgets.TextArea:
 			out = append(out, c.Text)
+		case *richtext.RichText: // a Markdown file's
+			out = append(out, c.PlainText())
 		case *widgets.Viewer:
 			if c.Host() != nil {
 				var node a11y.Node

@@ -23,6 +23,7 @@ import (
 	"goframework.io/desktop-ui/platform"
 	"goframework.io/desktop-ui/style"
 	"goframework.io/desktop-ui/widget"
+	paint2d "goframework.io/graphics-paint2d"
 
 	// the fonts PDFs name without embedding them, drawn in the system's
 	// faces (goframework R192: graphics-pdf/osfonts for graphics-pdf-fonts)
@@ -742,7 +743,10 @@ func (thisRef *viewer) markdown(v *viewerPane, place api.Place, live func() bool
 			v.note("Markdown: " + err.Error())
 			return
 		}
-		document := richtext.NewRichTextHTML(html) // the daemon's HTML, sanitized there
+		// the file's own HTML, text in the daemon's (class md-raw), drawn
+		// muted, as the TUI's and the web's (the owner, 2026-11-20, R321):
+		// desktop-ui-richtext reads no classes, its colour given inline
+		document := richtext.NewRichTextHTML(mutedRawHTML(html, v.root.Look().Palette().TextMuted)) // the daemon's HTML, sanitized there
 		document.ReadOnly = true
 		document.OnLink = func(href string) {
 			f.a.Window.OpenURI(href, func(err error) { f.failed("open "+href, err) })
@@ -753,4 +757,11 @@ func (thisRef *viewer) markdown(v *viewerPane, place api.Place, live func() bool
 			v.meta.SetText(model.Size(whole))
 		}
 	})
+}
+
+// mutedRawHTML gives the daemon's elements holding a Markdown file's own
+// HTML as text (class md-raw) the muted ink: desktop-ui-richtext reads no
+// classes, so the colour goes inline.
+func mutedRawHTML(html string, muted paint2d.Color) string {
+	return strings.ReplaceAll(html, `class="md-raw"`, `class="md-raw" style="color:`+richtext.ColorHex(muted)+`"`)
 }
