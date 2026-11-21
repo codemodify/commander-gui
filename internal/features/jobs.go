@@ -158,7 +158,7 @@ func (thisRef *jobs) paint() {
 		progress = &found
 	}
 	shown := model.ShownOf(job, progress)
-	thisRef.progress.setTitle(model.Verb(job.Kind))
+	thisRef.progress.setTitle(model.VerbOf(job))
 	file := shown.File
 	if file == "" {
 		file = " "
@@ -290,8 +290,9 @@ func (thisRef *jobs) row(state *api.Snapshot, job api.Job) widget.Component {
 	what, where := model.Describe(job, func(place api.Place) string { return model.DisplayOf(state, place) })
 	text := widgets.NewRow(widgets.NewLabel(model.Shorten(what, 60))).WithGap(4).WithAlign(layout.AlignCenter)
 	switch {
-	case job.Kind == api.DeleteJob:
+	case job.Kind == api.DeleteJob && !job.Trash: // for good
 		text.Add(widgets.NewIconLabel(icon("skull"), ""))
+	case job.Kind == api.DeleteJob:
 	case where != "":
 		text.Add(widgets.NewIconLabel(icon("arrow-right"), ""))
 		text.Add(widgets.NewLabel(model.Shorten(where, 50)))

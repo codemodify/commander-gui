@@ -51,6 +51,7 @@ func start(a *app.App) *features {
 	thisRef.initQuestions()
 	thisRef.initPairings()
 	thisRef.initSettings()
+	thisRef.initTrash()
 	thisRef.initHeader()
 	thisRef.initTray()
 	return thisRef

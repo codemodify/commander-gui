@@ -33,6 +33,15 @@ func Verb(kind api.JobKind) string {
 	return verb + "…"
 }
 
+// VerbOf is Verb of a job: a delete to the trash "Moving to the trash…"
+// (the owner, 2026-11-21, the web's jobsmodel.ts).
+func VerbOf(job api.Job) string {
+	if job.Kind == api.DeleteJob && job.Trash {
+		return "Moving to the trash…"
+	}
+	return Verb(job.Kind)
+}
+
 // KindLabel is the queue's type column: "copy", "sync" for a pairing's
 // run.
 func KindLabel(job api.Job) string {
@@ -41,6 +50,9 @@ func KindLabel(job api.Job) string {
 	}
 	if job.Kind == "" {
 		return "job"
+	}
+	if job.Kind == api.DeleteJob && job.Trash {
+		return "trash"
 	}
 	return string(job.Kind)
 }

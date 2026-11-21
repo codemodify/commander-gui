@@ -116,7 +116,7 @@ func jobNotice(state *api.Snapshot, job api.Job, failed bool) Notice {
 	if where != "" {
 		body += " → " + where
 	}
-	title := strings.TrimSuffix(Verb(job.Kind), "…") + " done"
+	title := strings.TrimSuffix(VerbOf(job), "…") + " done"
 	if failed {
 		title = FailureText(job)
 		if index := strings.IndexByte(title, '\n'); index >= 0 {
@@ -181,7 +181,7 @@ func TrayTooltip(state *api.Snapshot, icon TrayIcon, connected bool, progress fu
 	}
 	running := Running(state)
 	for _, job := range running {
-		line := Verb(job.Kind)
+		line := VerbOf(job)
 		what, _ := Describe(job, func(api.Place) string { return "" })
 		if what != "" {
 			line += " " + Shorten(what, 40)

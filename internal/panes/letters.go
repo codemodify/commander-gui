@@ -148,6 +148,11 @@ var letterMenus = []letterMenu{
 			{id: uiid.ID("commands.sortSize"), letter: 'S', text: "size", off: noFiles, run: func(c *letterContext) { c.p.sortBy(c.id, "size") }},
 		}},
 		{id: uiid.ID("commands.download"), letter: 'D', text: "download a URL", icon: "download", run: func(c *letterContext) { c.p.headerAction("download") }},
+		{id: uiid.ID("commands.trash"), letter: 'B', text: "the trash", icon: "trash", run: func(c *letterContext) {
+			if c.p.a.Hooks.ShowTrash != nil {
+				c.p.a.Hooks.ShowTrash()
+			}
+		}},
 		{id: uiid.ID("commands.settings"), letter: 'T', text: "settings", icon: "gear", run: func(c *letterContext) {
 			if c.p.a.Hooks.ShowSettings != nil {
 				c.p.a.Hooks.ShowSettings()

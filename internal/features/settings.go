@@ -79,9 +79,12 @@ type settings struct {
 	framed      string
 	programs    []*widgets.ComboBox
 	doubleClick *widgets.Checkbox
-	groups      map[string]*widgets.TextField
-	custom      *widgets.FlexBox
-	sources     *widgets.FlexBox
+	// deleteMode is what a delete does on the daemon's disk
+	// (api.DeleteModeKey): move to the trash, or delete for good
+	deleteMode *widgets.ComboBox
+	groups     map[string]*widgets.TextField
+	custom     *widgets.FlexBox
+	sources    *widgets.FlexBox
 	// painting: the controls are being set from the workspace.
 	painting bool
 }
@@ -291,6 +294,16 @@ func (thisRef *settings) make() {
 		form.AddRow(p.label, row)
 		thisRef.programs = append(thisRef.programs, combo)
 	}
+	// what a delete does on the daemon's disk (the owner, 2026-11-21)
+	thisRef.deleteMode = uiid.Named("settings.deleteMode", widgets.NewComboBox(deleteModeLabels, 0, nil))
+	thisRef.deleteMode.Tip = "what a delete does on the daemon's disk; in an archive or on a connection, always for good"
+	thisRef.deleteMode.OnChange = func(i int) {
+		if thisRef.painting || i < 0 || i >= len(deleteModes) {
+			return
+		}
+		thisRef.set(setting(api.DeleteModeKey, deleteModes[i]))
+	}
+	form.AddRow("Delete (F8)", thisRef.deleteMode)
 	thisRef.doubleClick = uiid.Named("settings.doubleClick", widgets.NewCheckbox("Double-click opens file with the OS default application", false, nil))
 	thisRef.doubleClick.OnInput = func(on bool) {
 		value := "false"
@@ -394,6 +407,11 @@ func (thisRef *settings) paint() {
 		}
 	}
 	thisRef.doubleClick.SetChecked(thisRef.values()[model.DoubleClickKey] == "true")
+	mode := 0 // to the trash, the default (unset too)
+	if thisRef.values()[api.DeleteModeKey] == api.DeleteForGood {
+		mode = 1
+	}
+	thisRef.deleteMode.Select(mode)
 	focus := thisRef.features.a.Window.Focus()
 	for _, group := range model.Groups {
 		field := thisRef.groups[group.Name]
@@ -625,3 +643,10 @@ func ThemeNames() []string {
 	}
 	return names
 }
+
+// deleteModes are the values of api.DeleteModeKey the settings' Delete
+// offers, deleteModeLabels their words (the web's).
+var (
+	deleteModes      = []string{api.DeleteToTrash, api.DeleteForGood}
+	deleteModeLabels = []string{"Move to the trash", "Delete for good"}
+)

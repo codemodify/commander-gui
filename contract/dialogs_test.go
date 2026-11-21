@@ -284,9 +284,9 @@ func (thisRef *driver) dialogPass(folder string) []shot {
 	shut()
 	take("opConfirm-move", "opConfirm", "opConfirm.transfer", func() error { return steps(cursor("hello.txt"), press("F6")) })
 	shut()
-	take("opConfirm-delete", "opConfirm", "opConfirm.delete", func() error { return steps(cursor("hello.txt"), press("F8")) })
+	take("opConfirm-delete", "opConfirm", "opConfirm.trash", func() error { return steps(cursor("hello.txt"), press("F8")) })
 	shut()
-	take("confirm-delete", "confirm", "confirm.delete", func() error {
+	take("confirm-delete", "confirm", "confirm.trash", func() error {
 		return steps(cursor("hello.txt"), press("Shift+F10"), map[string]any{"pick": "row.delete"})
 	})
 	shut()
@@ -315,6 +315,8 @@ func (thisRef *driver) dialogPass(folder string) []shot {
 	take("confirm-removeSync", "confirm", "confirm.removeSync", func() error { return steps(click("syncJobs.remove")) })
 	shut()
 	take("opsQueue-empty", "opsQueue", "", func() error { return steps(press("F9")) })
+	shut()
+	take("trash", "trash", "", func() error { return steps(press("Ctrl+Shift+F"), press("B")) })
 	shut()
 	take("opProgress", "opProgress", "opProgress.job", func() error {
 		if err := steps(cursor("photos"), press("F5"), map[string]any{"expectDialog": "opConfirm"}, click("opConfirm.queue")); err != nil {

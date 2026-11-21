@@ -146,7 +146,7 @@ func Info(from widget.Component, text string) *Card {
 // Confirm asks a question, the web's confirm dialog: the words, Cancel
 // and OK on the right; yes runs on OK. Escape and the × answer no.
 func Confirm(from widget.Component, text string, yes func()) *Card {
-	return confirm(from, text, yes, false)
+	return confirm(from, text, "OK", yes, false)
 }
 
 // ConfirmDestructive is Confirm for a question that loses data (a delete,
@@ -155,12 +155,19 @@ func Confirm(from widget.Component, text string, yes func()) *Card {
 // and has the focus (the owner, 2026-11-20, goframework R211; the
 // contract's prompts' "default").
 func ConfirmDestructive(from widget.Component, text string, yes func()) *Card {
-	return confirm(from, text, yes, true)
+	return confirm(from, text, "OK", yes, true)
 }
 
-func confirm(from widget.Component, text string, yes func(), cancelFirst bool) *Card {
+// ConfirmDestructiveAs is ConfirmDestructive with OK in words of its own
+// (the prompt's: "Move to the trash", "Delete for good", "Empty the
+// trash"), still drawn as the main action.
+func ConfirmDestructiveAs(from widget.Component, text, okWords string, yes func()) *Card {
+	return confirm(from, text, okWords, yes, true)
+}
+
+func confirm(from widget.Component, text, okWords string, yes func(), cancelFirst bool) *Card {
 	c := New(uiid.ID("confirm"), "Confirm", true, 360, Text(text)).SetMaxWidth(Words)
-	ok := uiid.Named("confirm.ok", Button("", "OK", true, func() {
+	ok := uiid.Named("confirm.ok", Button("", okWords, true, func() {
 		c.Close()
 		yes()
 	}))

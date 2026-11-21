@@ -2,6 +2,7 @@ package panes
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -288,7 +289,10 @@ func (thisRef *panesUI) transfer(paneID string, kind api.JobKind) {
 }
 
 // remove deletes entries: asked with the op-confirm dialog (F8, Delete),
-// or a plain confirmation (the menu).
+// or a plain confirmation (the menu). On the daemon's disk it moves them
+// to the trash unless the setting says for good (the owner, 2026-11-21,
+// the web's actions.ts); in an archive or on a connection, always for
+// good. The question's words say which.
 func (thisRef *panesUI) remove(paneID string, items []*Item, plain bool) {
 	pane := thisRef.panes[paneID]
 	if len(items) == 0 || pane.readOnly() {
@@ -299,15 +303,44 @@ func (thisRef *panesUI) remove(paneID string, items []*Item, plain bool) {
 		sources[i] = pane.placeOf(item)
 	}
 	what := label(names(items))
+	trash := toTrash(thisRef.settings(), sources)
 	if plain {
-		thisRef.confirm("delete "+what+"?", func() {
-			thisRef.start(api.JobRequest{Kind: api.DeleteJob, Sources: sources}, pane.clearSelection)
+		words := deleteWords(trash)
+		thisRef.confirmAs(fmt.Sprintf(words.question, what), words.action, func() {
+			thisRef.start(api.JobRequest{Kind: api.DeleteJob, Sources: sources, Trash: trash}, pane.clearSelection)
 		})
 		return
 	}
-	thisRef.confirmOp(api.DeleteJob, what, "", func(answer opAnswer) {
-		thisRef.start(api.JobRequest{Kind: api.DeleteJob, Sources: sources, Queue: answer.queue}, pane.clearSelection)
+	thisRef.confirmDelete(trash, what, func(answer opAnswer) {
+		thisRef.start(api.JobRequest{Kind: api.DeleteJob, Sources: sources, Queue: answer.queue, Trash: trash}, pane.clearSelection)
 	})
+}
+
+// toTrash tells whether a delete of sources moves them to the trash: all
+// on the daemon's disk (no connection, no archive) and the setting not
+// for good.
+func toTrash(settings map[string]string, sources []api.Place) bool {
+	if settings[api.DeleteModeKey] == api.DeleteForGood {
+		return false
+	}
+	for _, place := range sources {
+		if place.Connection != "" || place.Archive != "" { // not the daemon's own disk
+			return false
+		}
+	}
+	return true
+}
+
+// deleteText are a delete's words, the web's prompts' (confirm.trash and
+// opConfirm.trash, or confirm.deleteForGood and opConfirm.deleteForGood):
+// the question (a format of what), the action, the queue's button.
+type deleteText struct{ question, action, queue string }
+
+func deleteWords(trash bool) deleteText {
+	if trash {
+		return deleteText{"Move %s to the trash?", "Move to the trash", "Move to the trash Q"}
+	}
+	return deleteText{"Delete %s for good?", "Delete for good", "Delete for good Q"}
 }
 
 // clipboard puts the targets in the workspace's clipboard, cut or copied,

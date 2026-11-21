@@ -196,6 +196,8 @@ type Hooks struct {
 	ConnectionsAt   func(pane string) (paint2d.Point, bool)
 	ShowSettings    func()
 	ShowHelp        func()
+	// ShowTrash opens the trash (Ctrl+Shift+F then B).
+	ShowTrash func()
 	// Quit ends the program (F12, once asked), as the tray's Quit does.
 	Quit func()
 	// TerminalMenu opens the menu of the terminal a pane shows

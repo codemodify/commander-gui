@@ -26,10 +26,10 @@ func (thisRef *panesUI) failed(what string, err error) {
 // info shows a message.
 func (thisRef *panesUI) info(message string) { card.Info(thisRef.root, message) }
 
-// confirm asks a question that loses data (the menu's delete): Cancel the
-// default (R211).
-func (thisRef *panesUI) confirm(message string, yes func()) {
-	card.ConfirmDestructive(thisRef.root, message, yes)
+// confirmAs asks a question that loses data (the menu's delete), its OK
+// in the action's words: Cancel the default (R211).
+func (thisRef *panesUI) confirmAs(message, okWords string, yes func()) {
+	card.ConfirmDestructiveAs(thisRef.root, message, okWords, yes)
 }
 
 // input asks for a line of text: done gets it trimmed, never empty.
@@ -55,15 +55,25 @@ type opAnswer struct {
 	excludes []string
 }
 
-// confirmOp asks before a copy, move or delete: "Copy "a.txt" to /dest?",
-// with the Exclude filter (not for a delete) and the Queue button.
+// confirmOp asks before a copy or move: "Copy "a.txt" to /dest?", with
+// the Exclude filter and the Queue button.
 func (thisRef *panesUI) confirmOp(kind api.JobKind, what, destination string, done func(opAnswer)) {
 	verb := string(kind)
 	Verb := strings.ToUpper(verb[:1]) + verb[1:]
-	message := fmt.Sprintf("%s %s?", Verb, what)
-	if destination != "" {
-		message = fmt.Sprintf("%s %s to %s?", Verb, what, destination)
-	}
+	thisRef.opConfirm(kind, fmt.Sprintf("%s %s to %s?", Verb, what, destination), Verb, Verb+" Q", done)
+}
+
+// confirmDelete asks before a delete (F8), in its words: "Move "a.txt" to
+// the trash?" or "Delete "a.txt" for good?" (the web's opConfirm.trash and
+// opConfirm.deleteForGood), no Exclude filter, Cancel the default.
+func (thisRef *panesUI) confirmDelete(trash bool, what string, done func(opAnswer)) {
+	words := deleteWords(trash)
+	thisRef.opConfirm(api.DeleteJob, fmt.Sprintf(words.question, what), words.action, words.queue, done)
+}
+
+// opConfirm is the op-confirm dialog: message, the Exclude filter but for
+// a delete, the action (okWords) and the Queue button (queueWords).
+func (thisRef *panesUI) opConfirm(kind api.JobKind, message, okWords, queueWords string, done func(opAnswer)) {
 	c := card.New(uiid.ID("opConfirm"), "Confirm", true, 480, mono(message)).SetMaxWidth(720)
 	settings := map[string]string{}
 	if state := thisRef.a.Mirror.State(); state != nil {
@@ -112,9 +122,9 @@ func (thisRef *panesUI) confirmOp(kind api.JobKind, what, destination string, do
 	// the web's: {Verb} Q at the left; Cancel, then {Verb} (drawn as the
 	// default, and focused) at the right; not the default (goframework
 	// #124): the web's dialog is no form, Return on an exclude does nothing
-	do := uiid.Named("opConfirm.ok", card.Button("", Verb, true, func() { finish(false) }))
+	do := uiid.Named("opConfirm.ok", card.Button("", okWords, true, func() { finish(false) }))
 	do.SetDefault(false)
-	queue := uiid.Named("opConfirm.queue", card.Button("", Verb+" Q", false, func() { finish(true) }))
+	queue := uiid.Named("opConfirm.queue", card.Button("", queueWords, false, func() { finish(true) }))
 	cancel := uiid.Named("opConfirm.cancel", card.Button("", "Cancel", false, c.Close))
 	c.Foot([]widget.Component{queue}, cancel, do)
 	c.Overlay.InitialFocus = do
