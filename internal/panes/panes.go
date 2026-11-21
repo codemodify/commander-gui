@@ -183,11 +183,11 @@ func (thisRef *panesUI) changed(changed *mirror.Changed) {
 		thisRef.pending = ""
 		thisRef.renderActive()
 	}
-	if changed.Whole || len(changed.Tabs) > 0 || len(changed.Panes) > 0 || changed.Clipboard {
-		thisRef.syncAll()
+	if changed.Whole || len(changed.Tabs) > 0 || len(changed.Panes) > 0 || changed.Clipboard || changed.Settings {
+		thisRef.syncAll() // the toolbar's Delete follows the setting and the pane's place
 	}
-	if changed.Whole || changed.Stash || changed.Jobs || changed.Pairings {
-		thisRef.renderBars()
+	if changed.Whole || changed.Stash || changed.Jobs || changed.Pairings || changed.Settings || changed.ActivePane || len(changed.Tabs) > 0 || len(changed.Panes) > 0 {
+		thisRef.renderBars() // F8's word follows the active pane
 	}
 }
 

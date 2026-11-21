@@ -3,12 +3,16 @@ package features_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/codemodify/commander-gui/contract"
 	"github.com/codemodify/commander-gui/internal/app"
+	"github.com/codemodify/commander-gui/internal/card"
 	"github.com/codemodify/commander-gui/internal/features"
 	api "github.com/codemodify/commander/commanderapi"
 	ui "goframework.io/desktop-ui"
@@ -121,8 +125,17 @@ func TestTheTrash(t *testing.T) {
 	a.Hooks.ShowTrash()
 	pump()
 	buttons, icons, words := top()
-	if overlays := window.Overlays(); overlays[len(overlays)-1].Name() != "trash" {
+	overlays := window.Overlays()
+	if overlays[len(overlays)-1].Name() != "trash" {
 		t.Fatalf("the dialog %q, not trash", overlays[len(overlays)-1].Name())
+	}
+	// laid out as the web's (the contract's trash dialog: its list's rows)
+	if sheet, err := contract.Load(contract.File()); err == nil {
+		if wrong := sheet.CheckLayout("trash", "", card.Read(overlays[len(overlays)-1])); len(wrong) > 0 {
+			t.Errorf("the trash is not laid out as the web's:\n  %s", strings.Join(wrong, "\n  "))
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
 	}
 	for _, want := range []string{"a.txt", "/home/ana/a.txt", "photos", "12 B"} {
 		if !strings.Contains(words, want) {

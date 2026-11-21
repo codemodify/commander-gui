@@ -316,6 +316,32 @@ func (thisRef *panesUI) remove(paneID string, items []*Item, plain bool) {
 	})
 }
 
+// deleteForGood tells whether a delete in a pane is for good: the setting
+// says so, or the pane shows an archive or a connection (the web's
+// actions.ts; the words follow it: the F8 key's, the toolbar's Delete,
+// the row menu's).
+func (thisRef *panesUI) deleteForGood(paneID string) bool {
+	if thisRef.settings()[api.DeleteModeKey] == api.DeleteForGood {
+		return true
+	}
+	pane := thisRef.panes[paneID]
+	if pane == nil {
+		return false
+	}
+	folder, ok := pane.folder()
+	return ok && !onDisk(folder)
+}
+
+// deleteLabel is a delete's words where a pane's delete is for good or
+// not: the key bar's, the toolbar's, the row menu's (the contract's
+// textWhen, titleWhen, labelWhen deleteForGood).
+func deleteLabel(forGood bool, trash, good string) string {
+	if forGood {
+		return good
+	}
+	return trash
+}
+
 // toTrash tells whether a delete of sources moves them to the trash: all
 // on the daemon's disk (no connection, no archive) and the setting not
 // for good.

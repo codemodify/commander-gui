@@ -126,6 +126,9 @@ func TestDialogsLaidOutAsTheWeb(t *testing.T) {
 	check("overwrite-folder", "overwrite", "", func() {
 		parts.ShowConflict(conflictOf("q4", api.FolderKind, "The target holds this folder already"))
 	})
+	// the trash, being read (its listing waits): never the host's trash
+	// (goframework R372); TestTheTrash lays out a listed one
+	check("trash-reading", "trash", "", func() { a.Hooks.ShowTrash() })
 }
 
 // conflictOf is a conflict question over two entries of a kind.

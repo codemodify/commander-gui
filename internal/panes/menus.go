@@ -96,7 +96,7 @@ func (thisRef *panesUI) rowMenu(paneID string, row *Item, at paint2d.Point) {
 				}
 			})), !(one && row.Folder && thereOK)),
 			separator(),
-			disabled(uiid.Item("row.delete", item("trash", "delete", func() { thisRef.remove(paneID, items, true) })), readOnly),
+			disabled(uiid.Item("row.delete", item("trash", deleteLabel(thisRef.deleteForGood(paneID), "move to the trash", "delete for good"), func() { thisRef.remove(paneID, items, true) })), readOnly),
 			disabled(uiid.Item("row.rename", item("edit", "rename", func() { thisRef.rename(paneID, row) })), readOnly || !one),
 			disabled(uiid.Item("row.clone", item("clone", "clone", func() { thisRef.clone(paneID, items) })), readOnly),
 			disabled(uiid.Item("row.symlink", item("link", "sym-link", func() { thisRef.symlink(paneID, items) })), readOnly),

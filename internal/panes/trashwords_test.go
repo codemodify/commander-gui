@@ -30,6 +30,14 @@ func TestDeleteWords(t *testing.T) {
 	if words := deleteWords(true); words != (deleteText{"Move %s to the trash?", "Move to the trash", "Move to the trash Q"}) {
 		t.Errorf("to the trash: %+v", words)
 	}
+	// the labels: F8's, the toolbar's, the row menu's (the contract's
+	// textWhen, titleWhen, labelWhen deleteForGood)
+	for forGood, want := range map[bool][3]string{false: {"Trash", "Move to the trash", "move to the trash"}, true: {"Delete", "Delete for good", "delete for good"}} {
+		got := [3]string{deleteLabel(forGood, "Trash", "Delete"), deleteLabel(forGood, "Move to the trash", "Delete for good"), deleteLabel(forGood, "move to the trash", "delete for good")}
+		if got != want {
+			t.Errorf("for good %v: %v", forGood, got)
+		}
+	}
 	if words := deleteWords(false); words != (deleteText{"Delete %s for good?", "Delete for good", "Delete for good Q"}) {
 		t.Errorf("for good: %+v", words)
 	}

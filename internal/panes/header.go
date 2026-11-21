@@ -24,6 +24,9 @@ type bars struct {
 	stashLabel              *widgets.Label
 	connection, jobs, syncs *widgets.StatusDot
 	opsQ                    *widgets.Button // F9, "Ops Q (n)" while n jobs wait in the queue
+	// del is F8: "Trash", or "Delete" where the active pane's delete is
+	// for good (deleteForGood)
+	del *widgets.Button
 	// daemon is the bar under the header saying commanderd is starting, or
 	// why it could not be started, with Retry (goframework R115: the
 	// window starts commanderd when it is not running); hidden otherwise.
@@ -107,6 +110,7 @@ func (thisRef *panesUI) buildFooter() widget.Component {
 		made.SetWantsFocus(false)
 		return made
 	}
+	thisRef.bars.del = uiid.Named("footer.F8", shortcut("F8", "Trash", func() { thisRef.remove(active(), thisRef.panes[active()].targets(), false) }))
 	thisRef.bars.jobs = uiid.Named("footer.opsDot", widgets.NewStatusDot(widgets.ToneMuted, "No operations running"))
 	thisRef.bars.syncs = uiid.Named("footer.syncDot", widgets.NewStatusDot(widgets.ToneMuted, "No sync job running"))
 	thisRef.bars.opsQ = uiid.Named("footer.F9", shortcut("F9", "Ops Q", func() {
@@ -122,7 +126,7 @@ func (thisRef *panesUI) buildFooter() widget.Component {
 		uiid.Named("footer.F5", shortcut("F5", "Copy", func() { thisRef.transfer(active(), api.CopyJob) })),
 		uiid.Named("footer.F6", shortcut("F6", "Move", func() { thisRef.transfer(active(), api.MoveJob) })),
 		uiid.Named("footer.F7", shortcut("F7", "MkDir", func() { thisRef.make(active(), true) })),
-		uiid.Named("footer.F8", shortcut("F8", "Delete", func() { thisRef.remove(active(), thisRef.panes[active()].targets(), false) })),
+		thisRef.bars.del,
 		widgets.NewStretch(),
 		thisRef.bars.jobs, thisRef.bars.opsQ,
 		thisRef.bars.syncs, uiid.Named("footer.F10", shortcut("F10", "Sync Jobs", func() {
@@ -183,6 +187,10 @@ func (thisRef *panesUI) renderBars() {
 	if b.opsQ.Text != opsQ {
 		b.opsQ.Text, b.opsQ.Tip = opsQ, "F9 — "+opsQ
 		b.opsQ.RequestLayout()
+	}
+	if del := deleteLabel(thisRef.deleteForGood(thisRef.activePane()), "Trash", "Delete"); b.del.Text != del {
+		b.del.Text, b.del.Tip = del, "F8 — "+del
+		b.del.RequestLayout()
 	}
 	thisRef.stash.render()
 	invalidateAll(b.header)

@@ -316,8 +316,9 @@ func (thisRef *driver) dialogPass(folder string) []shot {
 	shut()
 	take("opsQueue-empty", "opsQueue", "", func() error { return steps(press("F9")) })
 	shut()
-	take("trash", "trash", "", func() error { return steps(press("Ctrl+Shift+F"), press("B")) })
-	shut()
+	// the trash dialog is not taken here: it lists every trash the user has
+	// on the host (goframework R372); internal/features' TestDialogsAreTheWebs
+	// holds its layout over a fake Files, the VM gate its use
 	take("opProgress", "opProgress", "opProgress.job", func() error {
 		if err := steps(cursor("photos"), press("F5"), map[string]any{"expectDialog": "opConfirm"}, click("opConfirm.queue")); err != nil {
 			return err

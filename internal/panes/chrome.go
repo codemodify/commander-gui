@@ -473,7 +473,8 @@ func (thisRef *paneWidgets) renderToolbar(tab api.Tab) {
 	view := a.Views.Get(tab.ID)
 	readOnly := pane.readOnly()
 	pasteable := len(p.state().Clipboard.Places) > 0
-	signature := fmtSignature(tab.ID, readOnly, pasteable, tab.ShowHidden, view.FilterShown, view.SearchShown, p.os)
+	forGood := p.deleteForGood(id)
+	signature := fmtSignature(tab.ID, readOnly, pasteable, tab.ShowHidden, view.FilterShown, view.SearchShown, p.os, forGood)
 	if signature == thisRef.toolbarSignature {
 		return
 	}
@@ -516,7 +517,7 @@ func (thisRef *paneWidgets) renderToolbar(tab api.Tab) {
 		uiid.Tool("toolbar.mkdir", write("folder-new", "Create folder", func() { p.make(id, true) }, false)),
 		uiid.Tool("toolbar.newFile", write("file-new", "Create file", func() { p.make(id, false) }, false)),
 		widgets.ToolDivider(),
-		uiid.Tool("toolbar.delete", write("trash", "Delete", func() { p.remove(id, pane.targets(), false) }, false)),
+		uiid.Tool("toolbar.delete", write("trash", deleteLabel(forGood, "Move to the trash", "Delete for good"), func() { p.remove(id, pane.targets(), false) }, false)),
 		uiid.Tool("toolbar.clone", write("clone", "Clone", func() { p.clone(id, pane.targets()) }, false)),
 		uiid.Tool("toolbar.symlink", write("link", "Symbolic Link", func() { p.symlink(id, pane.targets()) }, false)),
 		widgets.ToolDivider(),
