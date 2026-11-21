@@ -265,6 +265,11 @@ func (thisRef *questions) showAsk(question api.Question) {
 	var focus widget.Component = ok
 	if field != nil {
 		focus = field
+	} else if question.CancelFirst {
+		// yes would lose something (a host's key replaced): Return says No (R211)
+		ok.SetDefault(false)
+		cancel.SetDefault(true)
+		focus = cancel
 	}
 	thisRef.present(question, d, focus)
 }

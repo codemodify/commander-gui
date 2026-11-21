@@ -135,11 +135,40 @@ func TestTheConflictsChoices(t *testing.T) {
 			if c.kind == api.FolderKind && window.Focus() != widget.Component(found["overwrite.merge"]) {
 				t.Errorf("a folder's conflict: the keyboard on %v, not Merge", window.Focus())
 			}
+			if c.kind == api.FileKind && (window.Focus() != widget.Component(found["overwrite.skip"]) || !found["overwrite.skip"].Default()) {
+				t.Errorf("a file's conflict: the keyboard on %v, not Skip the default (R211)", window.Focus())
+			}
 			found[id].OnClick()
 			pump()
 			if got := calls.last(); got.Question != question.ID || got.Choice != choice {
 				t.Errorf("%s answered %+v, want %s", id, got, choice)
 			}
+		}
+	}
+	// a yes-or-no question whose yes loses something (an SSH host's known
+	// key replaced, Question.CancelFirst) opens on No, the default; Return
+	// answers No; one without keeps Yes the default (R211)
+	for _, c := range []struct {
+		cancelFirst bool
+		want        string
+	}{{true, "cancel"}, {false, "ok"}} {
+		question := api.Question{ID: "ask-" + c.want, Kind: api.ConfirmQuestion, Title: "SSH host key changed",
+			Message: "Replace the key known, and connect?", CancelFirst: c.cancelFirst, Asked: time.Now()}
+		parts.ShowQuestion(question)
+		pump()
+		found, _ := buttons()
+		wantFocus := found["question.ok"]
+		if c.cancelFirst {
+			wantFocus = found["question.cancel"]
+		}
+		if window.Focus() != widget.Component(wantFocus) || !wantFocus.Default() {
+			t.Errorf("cancelFirst %v: the keyboard on %v, not %s the default", c.cancelFirst, window.Focus(), wantFocus.Name())
+		}
+		window.Inject(platform.Event{Kind: platform.EventKeyDown, Key: platform.KeyReturn})
+		window.Inject(platform.Event{Kind: platform.EventKeyUp, Key: platform.KeyReturn})
+		pump()
+		if got := calls.last(); got.Question != question.ID || got.Choice != c.want {
+			t.Errorf("cancelFirst %v: Return answered %+v, want %s", c.cancelFirst, got, c.want)
 		}
 	}
 }
