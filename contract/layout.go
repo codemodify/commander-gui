@@ -27,7 +27,7 @@ var LayoutExceptions = map[string]string{}
 // does not open from the window, and where their layouts are checked.
 var LayoutElsewhere = map[string]string{
 	"upload": "it opens only while places dropped on an SSH host's terminal upload: internal/features' dialogs_test.go opens it from the code and checks it (as the web's shots force it open)",
-	"trash": "it lists every trash the user has (each mounted volume's too, goframework R372), never on a host: internal/features' dialogs_test.go (being read) and trash_test.go (listed) check it over a fake Files, the VM gate its use",
+	"trash":  "it lists every trash the user has (each mounted volume's too, goframework R372), never on a host: internal/features' dialogs_test.go (being read) and trash_test.go (listed) check it over a fake Files, the VM gate its use",
 }
 
 // Layout is a dialog's layout in the contract.
