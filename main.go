@@ -25,6 +25,7 @@ import (
 	"github.com/codemodify/commander-gui/internal/features"
 	"github.com/codemodify/commander-gui/internal/panes"
 	api "github.com/codemodify/commander/commanderapi"
+	"github.com/codemodify/commander/pkg/logo"
 	client "goframework.io/app-plugin/client"
 	"goframework.io/app-plugin/client/ensure"
 	"goframework.io/app-plugin/client/ensure/userservice"
@@ -39,6 +40,7 @@ import (
 	// ws:// addresses (goframework v0.0.5: each network its own import)
 	_ "goframework.io/app-spec/protocol/transport/websocket"
 	"goframework.io/desktop-ui/style"
+	paint2d "goframework.io/graphics-paint2d"
 )
 
 // Version is commander-gui's; a release may set it with
@@ -100,6 +102,7 @@ func run(given *flags) error {
 	defer quit()
 
 	application := ui.New(ui.Options{Headless: given.Headless, AppID: "commander"})
+	application.SetIcon(windowIcons()...)
 	// the connection first, not dialling yet: the APIs are made from it,
 	// and their calls fail with client.ErrNotConnected until it connects,
 	// and again between connections (R31)
@@ -232,4 +235,15 @@ func apisOf(caller protocol.Caller) (app.APIs, api.Workspace) {
 		Desktop:     api.NewDesktop(caller),
 		Daemon:      api.NewDaemon(caller),
 	}, api.NewWorkspace(caller)
+}
+
+// windowIcons are commander's logo, drawn sharp at each size a window's
+// icon is shown at (commander's pkg/logo, the owner's art as a vector,
+// 2026-11-21).
+func windowIcons() []*paint2d.Image {
+	out := make([]*paint2d.Image, 0, len(logo.WindowSizes))
+	for _, size := range logo.WindowSizes {
+		out = append(out, paint2d.NewImageFromNRGBA(logo.Draw(size)))
+	}
+	return out
 }

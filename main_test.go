@@ -9,6 +9,7 @@ import (
 	"time"
 
 	api "github.com/codemodify/commander/commanderapi"
+	"github.com/codemodify/commander/pkg/logo"
 	client "goframework.io/app-plugin/client"
 	"goframework.io/app-spec/kit/clienthost"
 	"goframework.io/app-spec/protocol"
@@ -114,5 +115,19 @@ func TestTheAPIsCallThroughTheConnectionOnceItIsMade(t *testing.T) {
 func TestABadAddressFailsAtOnce(t *testing.T) {
 	if _, err := newConnection("nowhere://x", "", func(context.Context) {}, func([]api.JobProgress) {}); err == nil {
 		t.Error("no error")
+	}
+}
+
+// TestTheWindowIconIsTheLogo: the window's icon is the logo drawn at each
+// size a window shows one (pkg/logo, 2026-11-21).
+func TestTheWindowIconIsTheLogo(t *testing.T) {
+	icons := windowIcons()
+	if len(icons) != len(logo.WindowSizes) {
+		t.Fatalf("%d icons, %d sizes", len(icons), len(logo.WindowSizes))
+	}
+	for index, icon := range icons {
+		if size := logo.WindowSizes[index]; icon.Width != size || icon.Height != size {
+			t.Errorf("icon %d: %dx%d, want %d", index, icon.Width, icon.Height, size)
+		}
 	}
 }
