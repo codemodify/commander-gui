@@ -186,8 +186,12 @@ func (thisRef *panesUI) changed(changed *mirror.Changed) {
 	if changed.Whole || len(changed.Tabs) > 0 || len(changed.Panes) > 0 || changed.Clipboard || changed.Settings {
 		thisRef.syncAll() // the toolbar's Delete follows the setting and the pane's place
 	}
-	if changed.Whole || changed.Stash || changed.Jobs || changed.Pairings || changed.Settings || changed.ActivePane || len(changed.Tabs) > 0 || len(changed.Panes) > 0 {
-		thisRef.renderBars() // F8's word follows the active pane
+	if changed.Whole || changed.Stash || changed.Jobs || changed.Pairings {
+		thisRef.renderBars()
+	} else if changed.Settings || changed.ActivePane || len(changed.Tabs) > 0 || len(changed.Panes) > 0 {
+		// F8's word follows the setting and the active pane's place: the key
+		// alone (a tab changes as its cursor moves: no repaint of the bars)
+		thisRef.renderDeleteKey()
 	}
 }
 

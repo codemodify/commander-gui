@@ -188,13 +188,25 @@ func (thisRef *panesUI) renderBars() {
 		b.opsQ.Text, b.opsQ.Tip = opsQ, "F9 — "+opsQ
 		b.opsQ.RequestLayout()
 	}
-	if del := deleteLabel(thisRef.deleteForGood(thisRef.activePane()), "Trash", "Delete"); b.del.Text != del {
-		b.del.Text, b.del.Tip = del, "F8 — "+del
-		b.del.RequestLayout()
-	}
+	thisRef.renderDeleteKey()
 	thisRef.stash.render()
 	invalidateAll(b.header)
 	invalidateAll(b.footer)
+}
+
+// renderDeleteKey gives F8 its word: "Trash", or "Delete" where the active
+// pane's delete is for good (deleteForGood); laid out again only when it
+// changes.
+func (thisRef *panesUI) renderDeleteKey() {
+	b := &thisRef.bars
+	if b.del == nil {
+		return
+	}
+	if del := deleteLabel(thisRef.deleteForGood(thisRef.activePane()), "Trash", "Delete"); b.del.Text != del {
+		b.del.Text, b.del.Tip = del, "F8 — "+del
+		b.del.RequestLayout()
+		b.del.Invalidate()
+	}
 }
 
 // --- the stash -------------------------------------------------------------------
