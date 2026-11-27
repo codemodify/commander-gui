@@ -24,6 +24,7 @@ import (
 	"github.com/codemodify/commander-gui/internal/app"
 	"github.com/codemodify/commander-gui/internal/features"
 	"github.com/codemodify/commander-gui/internal/panes"
+	"github.com/codemodify/commander/commanderapi"
 	api "github.com/codemodify/commander/commanderapi"
 	"github.com/codemodify/commander/pkg/logo"
 	client "goframework.io/app-plugin/client"
@@ -84,7 +85,7 @@ func run(given *flags) error {
 	}
 	address := given.Daemon
 	if address == "" {
-		address = "unix://" + filepath.ToSlash(filepath.Join(places.Runtime, "commanderd.sock"))
+		address = commanderapi.SocketAddress(places.Runtime)
 	}
 	// commanderd's own socket: started when it is not running (goframework
 	// R115); an address given is dialled as it is
