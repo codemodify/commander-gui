@@ -564,15 +564,12 @@ func (thisRef *driver) passwordFTP() (string, func()) {
 	return listener.Addr().String(), func() { _ = listener.Close() }
 }
 
-// addPlugin puts a source plugin among the session's, for the daemon the
-// next reset starts: a link named after it to commander-plugins, the
-// program holding commander's sources (goframework R29), built from
-// commander beside this repository once a session.
+// addPlugin puts a source among the session's, for the daemon the next
+// reset starts: its short name in commanderd.json's sources, which
+// commanderd starts from commander-plugins beside it by name (the owner,
+// 2026-11-28); commander-plugins, built from commander beside this
+// repository when the session has none.
 func (thisRef *driver) addPlugin(name string) error {
-	target := filepath.Join(thisRef.session.Work, "plugins", "commander-plugin-fs-"+name)
-	if _, err := os.Stat(target); err == nil {
-		return nil
-	}
 	program := filepath.Join(thisRef.session.Work, "bin", "commander-plugins")
 	if _, err := os.Stat(program); err != nil {
 		build := exec.Command("go", "build", "-o", program, "./plugins/commander-plugins")
@@ -582,22 +579,50 @@ func (thisRef *driver) addPlugin(name string) error {
 			return fmt.Errorf("building commander-plugins: %v: %s", err, out)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return err
-	}
-	if os.Link(program, target) != nil {
-		if err := os.Symlink(program, target); err != nil {
-			return fmt.Errorf("linking the %s plugin: %v", name, err)
+	return thisRef.editSources(func(sources []string) []string {
+		if slices.Contains(sources, name) {
+			return sources
 		}
-	}
-	thisRef.added = append(thisRef.added, target)
-	return nil
+		thisRef.added = append(thisRef.added, name)
+		return append(sources, name)
+	})
 }
 
-// removePlugin takes away a plugin addPlugin put there.
+// removePlugin takes away a source addPlugin put there.
 func (thisRef *driver) removePlugin(name string) {
-	target := filepath.Join(thisRef.session.Work, "plugins", "commander-plugin-fs-"+name)
-	if slices.Contains(thisRef.added, target) {
-		_ = os.Remove(target)
+	if !slices.Contains(thisRef.added, name) {
+		return
 	}
+	thisRef.added = slices.DeleteFunc(thisRef.added, func(added string) bool { return added == name })
+	_ = thisRef.editSources(func(sources []string) []string {
+		return slices.DeleteFunc(sources, func(source string) bool { return source == name })
+	})
+}
+
+// editSources changes the sources of the session's commanderd.json (in
+// the home's .config, which the reset keeps).
+func (thisRef *driver) editSources(change func([]string) []string) error {
+	file := filepath.Join(thisRef.session.Home, ".config", "commander", "commanderd.json")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	settings := map[string]any{}
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return fmt.Errorf("%s: %v", file, err)
+	}
+	var sources []string
+	if list, ok := settings["sources"].([]any); ok {
+		for _, one := range list {
+			if text, ok := one.(string); ok {
+				sources = append(sources, text)
+			}
+		}
+	}
+	settings["sources"] = change(sources)
+	data, err = json.MarshalIndent(settings, "", "\t")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(file, data, 0o600)
 }
